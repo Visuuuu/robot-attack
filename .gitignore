@@ -1,0 +1,32 @@
+
+# Python environments
+.venv/
+venv/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Local IDE settings
+.idea/
+
+# macOS
+.DS_Store
+
+# Local configuration
+.env
+.env.*
+
+# Build outputs
+dist/
+build/
+*.egg-info/
+
+# Frontend dependencies and builds
+node_modules/
+frontend/dist/
+
+# Generated simulation artifacts
+outputs/
