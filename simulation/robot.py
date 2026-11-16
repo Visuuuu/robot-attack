@@ -10,6 +10,9 @@ class Robot:
         self.target_position = None
         self.assigned_position = None
 
+        # Each robot has its own message inbox
+        self.inbox = []
+
     def get_position(self):
         return (self.row, self.col)
 
@@ -21,6 +24,17 @@ class Robot:
 
     def set_status(self, status):
         self.status = status
+
+    def receive_message(self, message):
+        self.inbox.append(message)
+
+        print(
+            self.robot_id,
+            "received",
+            message["type"],
+            "from",
+            message["sender"]
+        )
 
     def show_info(self):
         print("Robot:", self.robot_id)
