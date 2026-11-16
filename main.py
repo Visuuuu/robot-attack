@@ -1,7 +1,7 @@
-
 from simulation.grid import Grid
 from simulation.target import Target
 from simulation.robot import Robot
+from simulation.engine import SimulationEngine
 
 
 def main():
@@ -28,6 +28,25 @@ def main():
     for robot in robots:
         robot.set_target_position(4, 4)
         robot.show_info()
+
+    # Create simulation engine
+    engine = SimulationEngine()
+
+    # Schedule example events
+    engine.schedule_event(
+        1, "TEST_EVENT", "Event at time 1"
+    )
+
+    engine.schedule_event(
+        0.01, "TEST_EVENT", "Event at time 0.01"
+    )
+
+    engine.schedule_event(
+        2, "TEST_EVENT", "Event at time 2"
+    )
+
+    # Process events
+    engine.run()
 
 
 if __name__ == "__main__":
