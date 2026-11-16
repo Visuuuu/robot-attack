@@ -1,31 +1,33 @@
 
 from simulation.grid import Grid
 from simulation.target import Target
+from simulation.robot import Robot
 
 
 def main():
 
-    # Create a 7 x 7 grid
     grid = Grid(7, 7)
-
-    # Place the target at (4, 4)
     target = Target(4, 4)
 
+    robot1 = Robot("R1", 1, 1)
+    robot2 = Robot("R2", 1, 7)
+    robot3 = Robot("R3", 7, 1)
+    robot4 = Robot("R4", 7, 7)
+
+    robots = [robot1, robot2, robot3, robot4]
+
     print("ROBOT ATTACK SIMULATION")
+    print("=======================")
+
+    print("Grid:", grid.length, "x", grid.breadth)
+    print("Target:", target.get_position())
+
+    print("\nROBOT INFORMATION")
     print("-----------------------")
 
-    print("Grid size:", grid.length, "x", grid.breadth)
-
-    print("Target position:", target.get_position())
-
-    positions = target.get_surrounding_positions(grid)
-
-    print("Required surrounding positions:")
-
-    for position in positions:
-        print(position)
-
-    print("Number of required positions:", len(positions))
+    for robot in robots:
+        robot.set_target_position(4, 4)
+        robot.show_info()
 
 
 if __name__ == "__main__":
