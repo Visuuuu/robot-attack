@@ -1,0 +1,48 @@
+/** Pure replay helpers: only MOVE_COMPLETED changes the displayed cell. */
+export function snapshotAt(result, count) {
+  if (!result) return { robots: [], messages: [], time: 0, moves: 0 };
+  const events = result.timeline || [];
+  const limit = Math.max(0, Math.min(events.length, Math.trunc(Number(count) || 0)));
+  const robots = new Map((result.initial_robots || []).map(r => [r.id, { ...r, position: [...r.position] }]));
+  const messages = [];
+  let moves = 0;
+  for (let i = 0; i < limit; i += 1) {
+    const event = events[i];
+    if (event.type === 'move_completed') {
+      const robot = robots.get(event.robot_id);
+      if (robot) robot.position = [...event.to];
+      moves += 1;
+    } else if (event.type === 'message') {
+      messages.push(event);
+    }
+  }
+  return {
+    robots: [...robots.values()],
+    messages,
+    moves,
+    time: limit ? events[limit - 1].time : 0,
+    lastEvent: limit ? events[limit - 1] : null,
+  };
+}
+
+export function showTargetAt(result, count) {
+  if (!result) return false;
+  if (result.case === 'A') return true;
+  const events = result.timeline || [];
+  const limit = Math.max(0, Math.min(events.length, Math.trunc(Number(count) || 0)));
+  return events.slice(0, limit).some(event => event.type === 'message' && event.message_type === 'TARGET_FOUND');
+}
+
+export function formatEvent(event) {
+  if (event.type === 'move_completed') {
+    return `${event.robot_id} moved (${event.from.join(', ')}) → (${event.to.join(', ')})`;
+  }
+  if (event.type === 'message') {
+    return `${event.sender} → ${event.receiver}  ${event.message_type}`;
+  }
+  return event.event_type || event.type;
+}
+
+export function formatClock(time) {
+  return Number(time || 0).toFixed(2);
+}
