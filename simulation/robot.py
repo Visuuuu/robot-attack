@@ -22,6 +22,15 @@ class Robot:
 
         self.next_token_robot = None
 
+        # Automatic movement settings
+        self.engine = None
+        self.auto_move = False
+        self.next_robot_id = None
+        self.total_robots = 0
+        self.completed_robots = []
+
+        self.moves_completed = 0
+
     def get_position(self):
         return (self.row, self.col)
 
@@ -58,6 +67,13 @@ class Robot:
 
         return self.assigned_position
 
+    def enable_auto_movement(self, engine, next_robot_id, total_robots):
+
+        self.engine = engine
+        self.next_robot_id = next_robot_id
+        self.total_robots = total_robots
+        self.auto_move = True
+
     def receive_message(self, message):
         self.inbox.append(message)
 
@@ -70,8 +86,18 @@ class Robot:
         )
 
         if message["type"] == "TOKEN":
+
             self.has_token = True
+
+            content = message["content"]
+
+            if isinstance(content, list):
+                self.completed_robots = content.copy()
+
             print(self.robot_id, "now holds the token")
+
+            if self.auto_move:
+                self.take_turn()
 
     def pass_token(self, next_robot_id):
 
@@ -85,11 +111,18 @@ class Robot:
         if next_robot_id == self.robot_id:
             raise ValueError("Cannot pass token to self")
 
+        # Mark this robot completed if it reached its goal
+        if self.status == "COMPLETED":
+            if self.robot_id not in self.completed_robots:
+                self.completed_robots.append(self.robot_id)
+
+        message_content = self.completed_robots.copy()
+
         self.messaging.send_message(
             self.robot_id,
             next_robot_id,
             "TOKEN",
-            "Movement permission"
+            message_content
         )
 
         self.has_token = False
@@ -138,7 +171,6 @@ class Robot:
 
         row, col = next_position
 
-        # Simulator checks physical validity
         engine.request_move(self, row, col)
 
         self.status = "MOVING"
@@ -152,11 +184,52 @@ class Robot:
 
         return True
 
+    def take_turn(self):
+
+        if not self.has_token:
+            return
+
+        # Check if the robot has already reached its goal
+        if self.get_position() == self.assigned_position:
+            self.status = "COMPLETED"
+
+        if self.status == "COMPLETED":
+
+            if self.robot_id not in self.completed_robots:
+                self.completed_robots.append(self.robot_id)
+
+            self.finish_turn()
+            return
+
+        # Make one movement while holding the token
+        moved = self.start_move(
+            self.engine,
+            self.next_robot_id
+        )
+
+        if not moved:
+            raise ValueError(
+                self.robot_id + " could not start its move"
+            )
+
+    def finish_turn(self):
+
+        if self.status == "COMPLETED":
+            if self.robot_id not in self.completed_robots:
+                self.completed_robots.append(self.robot_id)
+
+        if len(self.completed_robots) == self.total_robots:
+            print("All robots have completed their assignments!")
+            return
+
+        self.pass_token(self.next_robot_id)
+
     def complete_move(self, row, col):
 
         self.row = row
         self.col = col
 
+        self.moves_completed += 1
         self.status = "WAITING"
 
         if self.get_position() == self.assigned_position:
@@ -168,7 +241,10 @@ class Robot:
             self.get_position()
         )
 
-        if self.next_token_robot is not None:
+        if self.auto_move:
+            self.finish_turn()
+
+        elif self.next_token_robot is not None:
             next_robot = self.next_token_robot
             self.next_token_robot = None
             self.pass_token(next_robot)
