@@ -17,10 +17,10 @@ class Robot:
         self.assignment_map = {}
 
         self.inbox = []
-
-        # Token-related information
         self.has_token = False
         self.messaging = None
+
+        self.next_token_robot = None
 
     def get_position(self):
         return (self.row, self.col)
@@ -85,7 +85,6 @@ class Robot:
         if next_robot_id == self.robot_id:
             raise ValueError("Cannot pass token to self")
 
-        # Send the token through the messaging system
         self.messaging.send_message(
             self.robot_id,
             next_robot_id,
@@ -93,7 +92,6 @@ class Robot:
             "Movement permission"
         )
 
-        # Sender no longer holds the token
         self.has_token = False
 
         print(
@@ -103,6 +101,77 @@ class Robot:
         )
 
         return True
+
+    def choose_next_position(self):
+
+        if self.assigned_position is None:
+            return None
+
+        target_row, target_col = self.assigned_position
+
+        if self.row < target_row:
+            return (self.row + 1, self.col)
+
+        if self.row > target_row:
+            return (self.row - 1, self.col)
+
+        if self.col < target_col:
+            return (self.row, self.col + 1)
+
+        if self.col > target_col:
+            return (self.row, self.col - 1)
+
+        return None
+
+    def start_move(self, engine, next_robot_id):
+
+        if not self.has_token:
+            return False
+
+        if self.status == "MOVING":
+            return False
+
+        next_position = self.choose_next_position()
+
+        if next_position is None:
+            return False
+
+        row, col = next_position
+
+        # Simulator checks physical validity
+        engine.request_move(self, row, col)
+
+        self.status = "MOVING"
+        self.next_token_robot = next_robot_id
+
+        print(
+            self.robot_id,
+            "started moving to",
+            next_position
+        )
+
+        return True
+
+    def complete_move(self, row, col):
+
+        self.row = row
+        self.col = col
+
+        self.status = "WAITING"
+
+        if self.get_position() == self.assigned_position:
+            self.status = "COMPLETED"
+
+        print(
+            self.robot_id,
+            "completed move to",
+            self.get_position()
+        )
+
+        if self.next_token_robot is not None:
+            next_robot = self.next_token_robot
+            self.next_token_robot = None
+            self.pass_token(next_robot)
 
     def show_info(self):
         print("Robot:", self.robot_id)

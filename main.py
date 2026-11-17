@@ -28,16 +28,18 @@ def main():
     engine = SimulationEngine()
     messaging = Messaging(engine, 0.01)
 
+    engine.set_environment(grid, target)
     engine.set_messaging(messaging)
 
     print("ROBOT ATTACK - CASE A")
     print("=====================")
 
-    # Configure each robot
     for robot in robots:
-        messaging.register_robot(robot)
-        robot.set_messaging(messaging)
 
+        messaging.register_robot(robot)
+        engine.register_robot(robot)
+
+        robot.set_messaging(messaging)
         robot.set_target_position(4, 4)
         robot.set_known_start_positions(start_positions)
 
@@ -49,28 +51,25 @@ def main():
             robot.assigned_position
         )
 
-    # Initially, R1 owns the token
+    # Give the first token to R1
     robot1.has_token = True
 
-    print("\nINITIAL TOKEN OWNER: R1")
+    print("\nR1 starts with the token")
 
-    # Demonstrate one complete token cycle
-    robot1.pass_token("R2")
+    # R1 moves one cell, then passes token to R2
+    robot1.start_move(engine, "R2")
+
     engine.run()
 
-    robot2.pass_token("R3")
-    engine.run()
-
-    robot3.pass_token("R4")
-    engine.run()
-
-    robot4.pass_token("R1")
-    engine.run()
-
-    print("\nFINAL TOKEN STATUS")
+    print("\nFINAL ROBOT POSITIONS")
 
     for robot in robots:
-        print(robot.robot_id, "has token:", robot.has_token)
+        print(
+            robot.robot_id,
+            robot.get_position(),
+            "Token:",
+            robot.has_token
+        )
 
     print("\nSimulation time:", engine.current_time)
 
