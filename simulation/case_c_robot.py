@@ -1,3 +1,4 @@
+from collections import deque
 from simulation.case_b_robot import CaseBRobot
 
 
@@ -36,12 +37,49 @@ class CaseCRobot(CaseBRobot):
     def choose_next_position(self):
         if self.mode == "WAITING_FOR_ROSTER":
             return None
+        if self.mode == "SURROUND":
+            return self.choose_safe_surround_step()
+        detected = self.sensor.scan(self)
+        if detected is not None:
+            self.discovery_count += 1
+            self.learn_target(detected)
+            self.broadcast("TARGET_FOUND", {"position": detected})
+            if self.mode == "WAITING_FOR_ROSTER":
+                return None
+            return self.choose_safe_surround_step()
         return super().choose_next_position()
+
+    def choose_safe_surround_step(self):
+        # Pathfinding avoids the known target, unlike row-first routing.
+        start = self.get_position()
+        goal = self.assigned_position
+        if goal is None or start == goal:
+            return None
+        queue = deque([start])
+        previous = {start: None}
+        while queue:
+            cell = queue.popleft()
+            if cell == goal:
+                break
+            for neighbor in self.grid.get_neighbors(*cell):
+                if neighbor == self.target_position:
+                    continue
+                if neighbor not in previous:
+                    previous[neighbor] = cell
+                    queue.append(neighbor)
+        if goal not in previous:
+            return None
+        cell = goal
+        while previous[cell] != start:
+            cell = previous[cell]
+        return cell
 
     def request_next_cell(self):
         if self.mode == "WAITING_FOR_ROSTER":
             return
         super().request_next_cell()
+        if self.mode == "WAITING_FOR_ROSTER" and self.status == "COMPLETED":
+            self.status = "WAITING_FOR_ROSTER"
 
     def receive_message(self, message):
         if message["type"] == "START_POSITION":
