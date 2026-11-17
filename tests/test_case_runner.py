@@ -28,11 +28,11 @@ class TestCaseRunner(unittest.TestCase):
         results = run_all()
         self.assertEqual([r["case"] for r in results], ["A", "B", "C", "D"])
 
-    def test_random_trial_failures_are_recorded(self):
+    def test_random_trials_report_success(self):
         results = test_random_seeds(10)
         self.assertEqual(len(results), 10)
         self.assertTrue(all("status" in item for item in results))
-        self.assertTrue(any(not item["success"] for item in results))
+        self.assertTrue(all(item["success"] for item in results))
 
 
 if __name__ == "__main__":

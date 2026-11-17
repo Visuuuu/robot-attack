@@ -30,10 +30,12 @@ class TestCaseCRoutingFix(unittest.TestCase):
         actual = {robot.get_position() for robot in robots}
         self.assertEqual(required, actual)
 
-    def test_deadlock_diagnostic_detects_cycle(self):
+    def test_previous_deadlock_seed_recovers(self):
         robots, engine, grid, target = self.run_seed(5)
         cycles = find_wait_cycles(robots)
-        self.assertTrue(len(cycles) > 0)
+        self.assertEqual(cycles, [])
+        self.assertEqual(set(target.get_surrounding_positions(grid)),
+                         {robot.get_position() for robot in robots})
 
 
 if __name__ == '__main__':
