@@ -18,6 +18,10 @@ class Robot:
 
         self.inbox = []
 
+        # Token-related information
+        self.has_token = False
+        self.messaging = None
+
     def get_position(self):
         return (self.row, self.col)
 
@@ -32,6 +36,9 @@ class Robot:
 
     def set_status(self, status):
         self.status = status
+
+    def set_messaging(self, messaging):
+        self.messaging = messaging
 
     def calculate_my_assignment(self, grid):
 
@@ -62,10 +69,46 @@ class Robot:
             message["sender"]
         )
 
+        if message["type"] == "TOKEN":
+            self.has_token = True
+            print(self.robot_id, "now holds the token")
+
+    def pass_token(self, next_robot_id):
+
+        if not self.has_token:
+            print(self.robot_id, "cannot pass token")
+            return False
+
+        if self.messaging is None:
+            raise ValueError("Messaging is not configured")
+
+        if next_robot_id == self.robot_id:
+            raise ValueError("Cannot pass token to self")
+
+        # Send the token through the messaging system
+        self.messaging.send_message(
+            self.robot_id,
+            next_robot_id,
+            "TOKEN",
+            "Movement permission"
+        )
+
+        # Sender no longer holds the token
+        self.has_token = False
+
+        print(
+            self.robot_id,
+            "passed token to",
+            next_robot_id
+        )
+
+        return True
+
     def show_info(self):
         print("Robot:", self.robot_id)
         print("Position:", self.get_position())
         print("Status:", self.status)
         print("Target:", self.target_position)
         print("Assigned Position:", self.assigned_position)
+        print("Has Token:", self.has_token)
         print("-----------------------")

@@ -2,6 +2,8 @@
 from simulation.grid import Grid
 from simulation.target import Target
 from simulation.robot import Robot
+from simulation.engine import SimulationEngine
+from simulation.messaging import Messaging
 
 
 def main():
@@ -16,7 +18,6 @@ def main():
 
     robots = [robot1, robot2, robot3, robot4]
 
-    # Starting locations are known in Case A
     start_positions = {
         "R1": (1, 1),
         "R2": (1, 7),
@@ -24,44 +25,54 @@ def main():
         "R4": (7, 7)
     }
 
+    engine = SimulationEngine()
+    messaging = Messaging(engine, 0.01)
+
+    engine.set_messaging(messaging)
+
     print("ROBOT ATTACK - CASE A")
     print("=====================")
-    print("Grid:", grid.length, "x", grid.breadth)
-    print("Target:", target.get_position())
 
+    # Configure each robot
     for robot in robots:
+        messaging.register_robot(robot)
+        robot.set_messaging(messaging)
 
-        # Give each robot its own copy of initial knowledge
         robot.set_target_position(4, 4)
         robot.set_known_start_positions(start_positions)
 
-        # Each robot independently calculates the assignment
         robot.calculate_my_assignment(grid)
 
-    print("\nFINAL POSITION ASSIGNMENTS")
-    print("--------------------------")
-
-    for robot in robots:
         print(
             robot.robot_id,
-            "starts at",
-            robot.get_position(),
-            "and is assigned to",
+            "assigned to",
             robot.assigned_position
         )
 
-    print("\nChecking agreement...")
+    # Initially, R1 owns the token
+    robot1.has_token = True
 
-    all_agree = True
+    print("\nINITIAL TOKEN OWNER: R1")
+
+    # Demonstrate one complete token cycle
+    robot1.pass_token("R2")
+    engine.run()
+
+    robot2.pass_token("R3")
+    engine.run()
+
+    robot3.pass_token("R4")
+    engine.run()
+
+    robot4.pass_token("R1")
+    engine.run()
+
+    print("\nFINAL TOKEN STATUS")
 
     for robot in robots:
-        if robot.assignment_map != robot1.assignment_map:
-            all_agree = False
+        print(robot.robot_id, "has token:", robot.has_token)
 
-    if all_agree:
-        print("All robots calculated the same assignment.")
-    else:
-        print("Assignment disagreement detected!")
+    print("\nSimulation time:", engine.current_time)
 
 
 if __name__ == "__main__":
