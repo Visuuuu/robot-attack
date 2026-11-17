@@ -1,8 +1,7 @@
+
 from simulation.grid import Grid
 from simulation.target import Target
 from simulation.robot import Robot
-from simulation.engine import SimulationEngine
-from simulation.messaging import Messaging
 
 
 def main():
@@ -17,41 +16,52 @@ def main():
 
     robots = [robot1, robot2, robot3, robot4]
 
-    engine = SimulationEngine()
-    messaging = Messaging(engine, 0.01)
+    # Starting locations are known in Case A
+    start_positions = {
+        "R1": (1, 1),
+        "R2": (1, 7),
+        "R3": (7, 1),
+        "R4": (7, 7)
+    }
 
-    engine.set_messaging(messaging)
-
-    for robot in robots:
-        robot.set_target_position(4, 4)
-        messaging.register_robot(robot)
-
-    print("ROBOT ATTACK SIMULATION")
-    print("=======================")
-
+    print("ROBOT ATTACK - CASE A")
+    print("=====================")
     print("Grid:", grid.length, "x", grid.breadth)
     print("Target:", target.get_position())
 
-    print("\nSending messages...")
+    for robot in robots:
 
-    messaging.send_message(
-        "R1", "R2", "HELLO", "Hello R2!"
-    )
+        # Give each robot its own copy of initial knowledge
+        robot.set_target_position(4, 4)
+        robot.set_known_start_positions(start_positions)
 
-    messaging.send_message(
-        "R3", "R4", "HELLO", "Hello R4!"
-    )
+        # Each robot independently calculates the assignment
+        robot.calculate_my_assignment(grid)
 
-    messaging.send_message(
-        "R2", "R1", "POSITION_UPDATE", (1, 7)
-    )
-
-    engine.run()
-
-    print("\nMESSAGES RECEIVED")
+    print("\nFINAL POSITION ASSIGNMENTS")
+    print("--------------------------")
 
     for robot in robots:
-        print(robot.robot_id, "inbox:", len(robot.inbox))
+        print(
+            robot.robot_id,
+            "starts at",
+            robot.get_position(),
+            "and is assigned to",
+            robot.assigned_position
+        )
+
+    print("\nChecking agreement...")
+
+    all_agree = True
+
+    for robot in robots:
+        if robot.assignment_map != robot1.assignment_map:
+            all_agree = False
+
+    if all_agree:
+        print("All robots calculated the same assignment.")
+    else:
+        print("Assignment disagreement detected!")
 
 
 if __name__ == "__main__":
