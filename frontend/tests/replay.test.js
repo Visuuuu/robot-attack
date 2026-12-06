@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { snapshotAt, showTargetAt, formatEvent, formatClock } from '../src/replay.js';
+import { snapshotAt, showTargetAt, formatEvent, formatClock, cursorAtTime } from '../src/replay.js';
 
 const sample = {
   case: 'B',
@@ -54,4 +54,13 @@ test('integrated Case D does not reveal the target on a Byzantine claim', () => 
   ]};
   assert.equal(showTargetAt(result,1),false);
   assert.equal(showTargetAt(result,2),true);
+});
+
+test('time playback batches communication and simultaneous events without skipping moves', () => {
+  const events = [...sample.timeline, { index: 4, time: 1.01, type: 'message' }];
+  assert.equal(cursorAtTime(events, 0), 0);
+  assert.equal(cursorAtTime(events, 0.5), 1);
+  assert.equal(cursorAtTime(events, 1), 2);
+  assert.equal(cursorAtTime(events, 1.01), 4);
+  assert.equal(cursorAtTime(events, 100), 4);
 });

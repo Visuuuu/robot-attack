@@ -53,3 +53,15 @@ export function formatEvent(event) {
 export function formatClock(time) {
   return Number(time || 0).toFixed(2);
 }
+
+// Advance in simulated time, including all events with the same timestamp.
+// The manual next-event control remains available for protocol demonstrations.
+export function cursorAtTime(events, time) {
+  let low = 0, high = events.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (events[mid].time <= time + 1e-8) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}

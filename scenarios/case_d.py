@@ -301,6 +301,7 @@ class AuditedEngine(SimulationEngine):
         self.authorization_conflicts = 0
         self.invalid_certificates = 0
         self.authorizations = 0
+        self.attacker_guard_denials = 0
 
     def register_robot(self, robot):
         super().register_robot(robot)
@@ -323,7 +324,13 @@ class AuditedEngine(SimulationEngine):
                 self.invalid_certificates += 1
             if cell in self.live and self.live[cell] != robot.robot_id:
                 self.authorization_conflicts += 1
-        super().request_move(robot,row,col)
+        try:
+            super().request_move(robot,row,col)
+        except ValueError:
+            # Passive observation only; do not disclose target coordinates to attackers.
+            if isinstance(robot, MobileByzantineRobot) and cell in self.grid.get_neighbors(*self.target.get_position()):
+                self.attacker_guard_denials += 1
+            raise
         if isinstance(robot, IntegratedDefender):
             self.live[cell] = robot.robot_id
 
@@ -333,10 +340,90 @@ class AuditedEngine(SimulationEngine):
         super().complete_movement(data)
 
 
+class MobileByzantineRobot(ByzantineRobot):
+    """Bounded local exploration; the attacker ignores benign cell voting.
+
+    The physical engine still enforces exclusive occupancy. No global target or
+    occupancy map is read: failed move requests are local obstacle feedback.
+    An attacker that senses the target holds its current guard cell.
+    """
+    def configure_search(self, engine, grid, sensor, peers):
+        self.engine, self.grid, self.sensor = engine, grid, sensor
+        self.peers = peers
+        self.visited = {self.get_position()}
+        self.blocked_attempts = 0
+        self.attempts = 0
+        self.discovered = False
+        self.status = 'SEARCHING'
+        self.max_attempts = 2 * grid.length * grid.breadth
+
+    def start_search(self):
+        self.step_search()
+
+    def step_search(self):
+        if self.sensor.scan(self) is not None:
+            self.discovered = True
+            self.status = 'GUARD_COMPROMISED'
+            return
+        if self.attempts >= self.max_attempts:
+            self.status = 'SEARCH_EXHAUSTED'
+            return
+        # BFS through locally known free routes, prioritizing unvisited cells.
+        from collections import deque
+        start = self.get_position()
+        blocked = set()
+        while self.attempts < self.max_attempts:
+            queue = deque([(start, None)])
+            seen = {start}
+            choice = None
+            while queue:
+                cell, first = queue.popleft()
+                if first is not None and cell not in self.visited:
+                    choice = first
+                    break
+                for nxt in sorted(self.grid.get_neighbors(*cell)):
+                    if nxt not in seen and nxt not in blocked:
+                        seen.add(nxt)
+                        queue.append((nxt, nxt if first is None else first))
+            if choice is None:
+                self.status = 'SEARCH_BLOCKED' if blocked else 'SEARCH_EXHAUSTED'
+                return
+            self.attempts += 1
+            try:
+                self.engine.request_move(self, *choice)
+                self.status = 'MOVING'
+                return
+            except ValueError:
+                self.blocked_attempts += 1
+                blocked.add(choice)
+        self.status = 'SEARCH_EXHAUSTED'
+
+    def complete_move(self, row, col):
+        super().complete_move(row, col)
+        self.visited.add(self.get_position())
+        self.status = 'SEARCHING'
+        # Honest location announcements are optional attacker behavior, not
+        # trusted truth or a grant. This model sends them to reduce stale paths.
+        for peer in self.peers:
+            self.messaging.send_message(self, peer, 'D_POSITION', {
+                'seq': self.moves_completed, 'cell': self.get_position(),
+                'clock': self.moves_completed + 10})
+        self.step_search()
+
+
 def run_integrated_case_d(seed=17,length=7,breadth=7,k=5,f=1,layout='near',fault='baseline',target_position=None,starts=None):
-    if type(k) is not int or type(f) is not int or f<1 or k<3*f+1:
+    mobile = fault in ('mobile', 'mobile_over_budget')
+    over_budget = fault == 'mobile_over_budget'
+    actual_faults = f
+    if type(k) is not int or type(f) is not int or f<1:
+        raise ValueError('Require positive integer robot and fault counts')
+    if over_budget:
+        if f < 4 or k-f < 4 or f <= (k-1)//3:
+            raise ValueError('Over-budget experiment requires at least four attackers and four defenders')
+        f = (k-1)//3  # honest configured fault bound, not actual adversary count
+    elif k<3*f+1:
         raise ValueError('Require f>=1 and k>=3f+1')
-    if k-f<4:
+    if k-actual_faults<4:
         raise ValueError('Interior target needs four benign robots')
     grid=Grid(length,breadth)
     target_position=target_position or ((length+1)//2,(breadth+1)//2)
@@ -358,7 +445,7 @@ def run_integrated_case_d(seed=17,length=7,breadth=7,k=5,f=1,layout='near',fault
             extras=[p for p in pool if p not in near and p not in grid.get_neighbors(tr,tc) and p!=diagonal]
             # One attacker within a single step of two guard cells, so the
             # post-perimeter physical attack is actually exercised.
-            starts=(near+extras[:k-f-len(near)]+[diagonal]+extras[k-f-len(near):k-len(near)-1])[:k]
+            starts=(near+extras[:k-actual_faults-len(near)]+[diagonal]+extras[k-actual_faults-len(near):k-len(near)-1])[:k]
         else: raise ValueError('Unknown layout')
     starts=[tuple(p) for p in starts]
     if len(starts)!=k or len(set(starts))!=k or any(p not in pool for p in starts):
@@ -369,15 +456,16 @@ def run_integrated_case_d(seed=17,length=7,breadth=7,k=5,f=1,layout='near',fault
     elif fault=='delay': network.extra_delays.update({'D_START':0.05,'D_CLAIM':0.09,'D_PREPARE':0.11,'D_COMMIT':0.03,'D_GRANT':0.07,'D_RELEASE':0.09,'D_POSITION':0.01})
     elif fault in ('transient_loss','course_loss'): network.transient_loss=True
     elif fault=='loss': network.drop_types.add('D_GRANT') # permanent loss, negative liveness test
-    elif fault not in ('baseline','silent','early','crash','within_budget_crash','contention','course','course_restart'): raise ValueError('Unknown fault scenario')
+    elif fault not in ('baseline','silent','early','crash','within_budget_crash','contention','course','course_restart','mobile','mobile_over_budget'): raise ValueError('Unknown fault scenario')
     sensor=TargetSensor(target)
     # In the within-budget scenario, one faulty identity crashes instead of
     # behaving Byzantine; it has announced its initial physical occupancy.
     # Swap that robot to a non-guard start away from the primary approach.
-    benign_count=k-f+(fault=='within_budget_crash')
+    benign_count=k-actual_faults+(fault=='within_budget_crash')
     robot_class = CourseDefender if fault in ('course','course_loss','course_restart') else IntegratedDefender
     defenders=[robot_class(f'R{i+1}',*p,f) for i,p in enumerate(starts[:benign_count])]
-    attackers=[ByzantineRobot(f'R{i+1}',*p) for i,p in enumerate(starts[benign_count:],start=benign_count)]
+    attacker_class = MobileByzantineRobot if mobile else ByzantineRobot
+    attackers=[attacker_class(f'R{i+1}',*p) for i,p in enumerate(starts[benign_count:],start=benign_count)]
     all_robots=defenders+attackers
     for robot in all_robots:
         engine.register_robot(robot); network.register_robot(robot)
@@ -385,6 +473,7 @@ def run_integrated_case_d(seed=17,length=7,breadth=7,k=5,f=1,layout='near',fault
     for r in defenders: r.setup(engine,network,[n for n in names if n!=r.robot_id],grid,sensor)
     for a in attackers:
         a.configure_attacker(network)
+        if mobile: a.configure_search(engine,grid,sensor,[n for n in names if n!=a.robot_id])
         if fault=='silent': network.crash(a.robot_id); continue
         # Byzantine lies and equivocation: no honest target validity assumption is made about attackers.
         for j,r in enumerate(defenders):
@@ -411,6 +500,8 @@ def run_integrated_case_d(seed=17,length=7,breadth=7,k=5,f=1,layout='near',fault
             for cell in sorted(choices):
                 try: engine.request_move(a,*cell); early=True; break
                 except ValueError: pass
+    if mobile:
+        for a in attackers: a.start_search()
     if fault=='contention':
         # A Byzantine may request locks but must not gain multiple identities.
         # Delayed stale requests after a release are rejected by each voter.
@@ -427,7 +518,7 @@ def run_integrated_case_d(seed=17,length=7,breadth=7,k=5,f=1,layout='near',fault
     intruded=early or any(a.get_position() in guards for a in attackers)
     # After completion, physically attempt one neighbor step if available.
     blocked=0
-    if covered:
+    if covered and not mobile:
         for a in attackers:
             for cell in sorted(guards.intersection(grid.get_neighbors(*a.get_position()))):
                 try: engine.request_move(a,*cell); intruded=True
@@ -457,13 +548,24 @@ def run_integrated_case_d(seed=17,length=7,breadth=7,k=5,f=1,layout='near',fault
         'positions':{r.robot_id:r.get_position() for r in all_robots},
         'statuses':{r.robot_id:r.status for r in all_robots},
         'note':'Fixed membership; bounded reliable startup; authenticated simulation; conditional liveness; no full PBFT or universal early defense.'}
+    if mobile:
+        occupied = guards.intersection(a.get_position() for a in attackers)
+        full = occupied == guards
+        result.update(attacker_moves=sum(a.moves_completed for a in attackers),
+            attacker_move_denials=sum(a.blocked_attempts for a in attackers),
+            attacker_guard_denials=engine.attacker_guard_denials,
+            intrusion_blocked=covered and not intruded and engine.attacker_guard_denials>0,
+            attacker_guard_cells=len(occupied), full_takeover=full,
+            fault_bound_exceeded=over_budget,
+            status='FULL_TAKEOVER' if full else 'TARGET_COMPROMISED' if intruded else 'DEFENSE_SUCCESS' if success else 'DEFENSE_INCOMPLETE',
+            note='Mobile attackers explore using local sensing and physical move feedback; no guaranteed defense for arbitrary starts. Over-budget runs are outside the Byzantine fault guarantee.' if over_budget else 'Mobile attackers explore using local sensing and physical move feedback. Conditional defense only; no universal early-intrusion guarantee.')
     return defenders,attackers,engine,result
 
 
 def cli_case_d_integrated():
     p=argparse.ArgumentParser(); p.add_argument('--seed',type=int,default=17); p.add_argument('--rows',type=int,default=7); p.add_argument('--cols',type=int,default=7)
     p.add_argument('--robots',type=int,default=5); p.add_argument('--malicious',type=int,default=1); p.add_argument('--layout',choices=['near','random'],default='near')
-    p.add_argument('--fault',choices=['baseline','silent','duplicate','delay','transient_loss','loss','early','crash','within_budget_crash','contention','course','course_loss','course_restart'],default='baseline'); a=p.parse_args()
+    p.add_argument('--fault',choices=['baseline','silent','duplicate','delay','transient_loss','loss','early','crash','within_budget_crash','contention','course','course_loss','course_restart','mobile','mobile_over_budget'],default='baseline'); a=p.parse_args()
     with contextlib.redirect_stdout(io.StringIO()):
         _,_,_,out=run_integrated_case_d(a.seed,a.rows,a.cols,a.robots,a.malicious,a.layout,a.fault)
     print(json.dumps(out,indent=2))

@@ -16,7 +16,6 @@ from simulation.byzantine_legacy import ByzantineRobot
 from simulation.engine import SimulationEngine
 
 _RUN_LOCK = threading.Lock()
-_MAX_RECORDED_EVENTS = 20000
 
 
 def _json_safe(value):
@@ -36,6 +35,7 @@ def _snapshot(robot):
         'position': list(robot.get_position()),
         'status': robot.status,
         'malicious': isinstance(robot, ByzantineRobot),
+        'assigned_position': _json_safe(getattr(robot, 'assigned_position', None)),
     }
 
 
@@ -71,8 +71,6 @@ def simulate(case, seed=17, **advanced):
         if event is None:
             return None
         event_count += 1
-        if len(timeline) >= _MAX_RECORDED_EVENTS:
-            return event
         moment, _, kind, payload = event
         item = {'index': event_count, 'time': round(moment, 5)}
         if kind == 'MESSAGE_DELIVERY':
