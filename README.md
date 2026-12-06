@@ -1,102 +1,84 @@
 # Robot Attack — Distributed Coordination Simulation
 
-CSCI 652 Distributed Systems course project. Independent robot agents coordinate through simulated wireless messages to discover and surround a static grid target. The simulation engine models physical movement, event scheduling and measurement; it is not a central assignment coordinator.
+**CSCI 652 · Distributed Systems**
 
-## Run the project
+A simulation of independent mobile robots coordinating over a simulated wireless network to discover and surround a static target on a two-dimensional grid. Robots exchange messages and make local decisions without a central command. The project aims to avoid collisions, agree on guard positions, and reduce movement and completion time while tolerating selected faults.
 
-From the repository root (Python 3.10+ and Node.js/npm):
+## Assignment scenarios
 
-```sh
+| Case | Initial knowledge and objective |
+| --- | --- |
+| A | Target and all starting positions are known. Coordinate movement to guard cells. |
+| B | Target is unknown; starting positions are known. Discover and surround it. |
+| C | Target is unknown; starts are random and each robot initially knows only its own position. |
+| D | Case C with malicious robots. Attempt to protect the target using Byzantine-aware coordination. |
+
+The configurable A–C modes and integrated D2 mode support different grid sizes and robot populations. D2 is the advanced implementation of Case D, not an additional assignment case.
+
+## Run locally
+
+Requirements: Python 3.10+, Node.js and npm.
+
+**Terminal 1 — Python / FastAPI** (from the repository root):
+
+```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install -r requirements-api.txt
-python3 -m unittest discover -s tests -q
-```
-
-If the virtual environment is already set up, reuse it. For the dashboard, use two terminals:
-
-```sh
-# Terminal 1 — from repository root
-source .venv/bin/activate
 python3 -m uvicorn api.main:app --reload --port 8000
 ```
 
-```sh
-# Terminal 2 — from repository root
+Reuse `.venv` if it already exists.
+
+**Terminal 2 — React / Vite** (from the repository root):
+
+```bash
 cd frontend
 npm ci
 npm run dev
 ```
 
-Open http://127.0.0.1:5173/. Run `npm test` and `npm run build` from `frontend/` to verify the dashboard.
+Open [http://localhost:5173/](http://localhost:5173/).
 
-## Scenarios and experiments
+## Dashboard
 
-| Case | Initial knowledge and objective |
-|---|---|
-| A | Target and robot starting positions known |
-| B | Unknown target; robot starting positions known |
-| C | Unknown target; random starts, initially only own position known |
-| D | Unknown target and random starts with Byzantine participants; conditional defense |
+- **Preset simulations:** reproducible scenarios and communication, crash and Byzantine fault configurations.
+- **Custom arena:** select a case, grid dimensions (5–15 per axis), robot count and target/start positions. A–C support up to 10 robots; D2 supports up to 16 robots and five malicious robots, subject to validation.
+- **Possible final outcomes:** five executable Case D demonstrations, from successful defense to complete malicious takeover.
 
-Known authenticated membership is an explicit assumption in the implemented protocols; unknown team-size discovery is not implemented. Baseline and advanced modes are retained for reproducibility. D2 is the integrated Byzantine-aware mode. The configurable A–C options and D2 course modes are available in the dashboard.
+Cyan ghosts represent benign robots, red ghosts represent malicious robots, and gold represents the target. These markings are spectator information only. The backend runs the discrete-event simulation first; the dashboard then replays its recorded execution. Custom placements are test overrides for random deployment, not additional knowledge given to the robots.
 
-Run these commands from the root:
+## Distributed design
 
-```sh
-# Baselines and Case C stress test
+Robots use message passing, logical clocks, distributed cell reservations, target discovery and BFS-based navigation. Integrated Case D adds authenticated messages, quorum-certified decisions and assignment agreement. Course extensions include bounded acknowledgements and retransmission, wait-for cycle detection and yielding, PBFT-inspired primary rotation, and local checkpoint restart.
+
+The simulation engine schedules events, enforces physical collision constraints and measures outcomes; it does not choose assignments or routes for robots. Robots have no shared protocol clock. The model assumes direct wireless reachability, one time unit per neighboring-cell move and small message transmission delays.
+
+## Reproduce experiments
+
+Run from the repository root:
+
+```bash
 python3 run_cases.py --seeds 20
-# Configurable A–C example
-python3 -m scenarios.abc --case C --rows 8 --cols 10 --robots 6
-# Integrated Case D and course extensions
-python3 -m scenarios.case_d --fault course
-python3 -m scenarios.case_d --fault course_loss
-python3 -m scenarios.case_d --fault course_restart
-# Reproduce experimental results
 python3 -m experiments.evaluate_integrated --seeds 10
 python3 -m experiments.evaluate_course
-# Historical restricted and certified Case D evaluation
-python3 -m experiments.evaluate_final --seeds 20
 ```
 
-Generated CSV/JSON files default to `outputs/` (ignored by Git); keep a copy for the final report. Custom `--output` paths remain supported. Existing experiment definitions and metrics are unchanged.
+Generated JSON and CSV results are saved in `outputs/`. Metrics include completion time, movement, message overhead, agreement and authorization safety. Earlier protocol modes remain available for reproducible comparisons.
 
-## Custom arena and arcade dashboard
+## Repository layout
 
-Select **Custom arena** in the SETUP dropdown for any case. Enter grid dimensions (5–15 rows/columns), robot count (1–10 in A–C, 1–16 in D, with sufficient perimeter coverage), and a Case D fault bound (1–5). Choose the target or an individual robot token and click a cell to place it. Coordinates are one-based. Randomize positions explicitly or use the runner defaults (seeded random starts for C/D). The last `f` robot identities are designated faulty in D; the within-budget crash configuration substitutes a scheduled crash for one Byzantine identity. Custom D always uses the integrated D2 protocol. All preset demonstrations remain available.
+```text
+simulation/    Core robot protocols, communication and simulation engine
+scenarios/     Case A–C and Case D runners
+experiments/   Reproducible performance and fault evaluations
+api/           FastAPI simulation interface
+frontend/      React dashboard and playback
+run_cases.py   Baseline evaluation entry point
+```
 
-The editor sends JSON to `POST /api/simulations/custom`. The API validates dimensions, distinct free starting cells, target location, perimeter capacity and Byzantine bounds before running the existing scenario. Case D requires an interior target and four benign robots. Manual placement in C/D is a custom test override for random deployment, not extra initial knowledge for the robots. The arcade ghost icons and optional spectator target reveal are observer annotations only; no extra information is sent to robot processes. The display replays actual engine events. Benign robots are cyan, malicious robots are red with a warning mark, and the static target is gold. Arbitrary starts may legitimately produce incomplete runs.
+## Assumptions and limitations
 
-## Repository structure
+The protocols assume a known peer roster; dynamic membership discovery is outside scope. Normal integrated Case D requires `k >= 3f + 1`, at least four benign robots and an interior target. Explicit beyond-bound demonstrations are negative experiments. In mobile mode, any malicious entry into a guard cell records a breach; the observer stops on a fully occupied compromised perimeter, successful certified defense, or execution exhaustion. A breach is not disclosed to benign robots by the observer.
 
-- `simulation/` — eight implementation modules: world, engine, messaging, robot, search, agreement, byzantine and byzantine_legacy.
-- `scenarios/abc.py` — Cases A–C, including baseline and configurable runs.
-- `scenarios/case_d.py` — integrated and historical Case D modes.
-- `experiments/` — repeatable evaluation scripts and diagnostic utilities.
-- `api/` — FastAPI adapter for simulation and replay.
-- `frontend/` — React/Vite dashboard and replay tests.
-- `tests/` — Python regression, safety and fault tests.
-- `docs/DEVELOPMENT_NOTES.md` — consolidated technical notes, release evidence and limitations; earlier notes describe historical modes.
-- `outputs/` — generated local results (not source code).
-
-## Protocol scope and limitations
-
-The integrated simulation demonstrates authenticated message passing, quorum-certified target and assignment decisions, distributed cell ownership, Lamport event ordering, local replanning and yielding. The course extensions demonstrate bounded ACK/retry delivery, advisory wait-for cycle detection, quorum-approved primary rotation for deterministic proposals, and local checkpoint restart at safe movement boundaries.
-
-This is not full general-purpose PBFT, Byzantine atomic broadcast, or global rollback recovery. Known membership, bounded startup delivery, accurate benign sensing and sufficient surviving benign robots are assumptions. A fixed-epoch quorum protocol and immutable votes constrain conflicting decisions; the simulator retains an independent physical backstop. Safety audits are test evidence, not universal proofs. Permanent obstruction, arbitrary faults, and early physical intrusion can prevent successful completion; negative runs are retained in the evaluation. See the latest release section of the consolidated notes for details.
-
-Historical module filenames in the consolidated development notes refer to earlier repository versions. The original protocol definitions and baseline comparison modes are retained in the grouped modules.
-
-### Final mobile Case D demonstration
-
-Select **Possible final outcomes** in the sidebar (or Presentation demos in SETUP) for five one-click, fixed-layout Case D runs covering all splits of four guard cells. Each button executes the actual backend with seed 17. The custom arena remains separate. Run switches to the single replay board; Choose another demo returns to the demos and Edit arena returns to the unchanged custom draft. The spectator target is revealed in presentation demos only by default. The time-based player processes communication batches and retains manual event stepping. Preset fault scenarios are unchanged.
-
-- `mobile`: bounded local BFS exploration by malicious robots, local sensor discovery, and physical occupation of the discovered adjacent cell. Attackers may ignore quorum locks but cannot violate the engine's physical collision constraints. Their local exploration uses only their own visited cells, move feedback and adjacency sensor; their position announcements are not trusted certificates.
-- `mobile_over_budget`: explicitly permits 4–5 actual attackers with at least four defenders, with k < 3f_actual+1 (maximum sixteen total). The protocol's configured bound remains floor((k-1)/3); the actual attacker count exceeds it, so this is a negative experiment, not a Byzantine guarantee.
-- `DEFENSE_SUCCESS`: certified benign coverage without intrusion; `TARGET_COMPROMISED`: at least one malicious guard cell at any point; `FULL_TAKEOVER`: all four guard cells occupied by malicious robots; `DEFENSE_INCOMPLETE`: neither outcome achieved.
-
-An attacker holds its discovered guard cell and has a bounded search budget of twice the grid area in move attempts; this is not a complete search guarantee or arbitrary adversarial planner. Guard-entry denials are passive simulator measurements. Existing evaluation scripts retain their previous scenarios and outputs; mobile experiments are additional demonstrations.
-
-The mobile-mode experiment observer latches the first intrusion (including at time zero) without notifying any robot. It stops on a fully occupied compromised perimeter, or on a fully benign perimeter matching the certified assignment with no earlier intrusion. If pending events exhaust before either endpoint, it reports the breach or incomplete defense. Full takeover stops immediately at the fourth occupied malicious guard; pending events are intentionally unprocessed, not missing from the recorded trace. Other historical fault modes preserve their original execution/termination semantics for reproducible evaluation.
-
-The 13/4 and 16/5 robot/fault configurations satisfy the numerical Byzantine bound, but the tested mobile layouts can still fail physical defense. A valid quorum bound does not guarantee the robots can physically reach every guard before an adversary.
+Quorum agreement does not guarantee physical protection from early intrusion. Permanent obstruction, excessive faults and unfavorable layouts may prevent completion. Deadlock recovery is best-effort, not a universal deadlock-freedom guarantee. Primary rotation and checkpoint restart are scoped course implementations, not full PBFT or global rollback recovery. Experimental safety audits are evidence for tested configurations, not a proof for every execution.
