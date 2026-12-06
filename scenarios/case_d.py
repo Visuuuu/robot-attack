@@ -509,13 +509,46 @@ def run_integrated_case_d(seed=17,length=7,breadth=7,k=5,f=1,layout='near',fault
             for r in defenders:
                 network.send_message(a,r.robot_id,'D_RELEASE',{'number':99,'cell':(1,1),'clock':8})
                 network.send_message(a,r.robot_id,'D_REQUEST',{'number':99,'cell':(1,1),'clock':9,'stamp':8})
+    # Mobile experiment: the observer latches the first physical breach,
+    # but does not notify robots or stop until the perimeter is fully occupied.
+    # Only completed robot positions count (not in-flight reservations).
+    first_breach = None
+    termination = None
+    def agreement_state():
+        alive = [r for r in defenders if r.status != 'CRASHED']
+        plans = [r.plan_ballot.decision for r in alive]
+        agreed = bool(plans) and all(p is not None and p == plans[0] for p in plans)
+        certified = agreed and all(r.target_position == target_position for r in alive)
+        positions = {r.robot_id: r.get_position() for r in alive}
+        matched = certified and all(positions.get(name) == (row, col) for name, row, col in plans[0])
+        return certified, matched
+
+    def observe_endpoint():
+        nonlocal first_breach, termination
+        occupied_bad = guards.intersection(a.get_position() for a in attackers)
+        occupied_all = guards.intersection(r.get_position() for r in all_robots)
+        if occupied_bad and first_breach is None:
+            first_breach = engine.current_time
+        if occupied_all != guards:
+            return False
+        if first_breach is not None:
+            termination = 'FULL_TAKEOVER' if occupied_bad == guards else 'PERIMETER_COMPROMISED'
+            return True
+        certified, matched = agreement_state()
+        if certified and matched:
+            termination = 'DEFENSE_SUCCESS' if not (engine.authorization_conflicts or engine.invalid_certificates) else 'SAFETY_FAILED'
+            return True
+        return False
+
+    if mobile:
+        engine.stop_when = observe_endpoint
     engine.run()
     alive=[r for r in defenders if r.status!='CRASHED']
     plans=[r.plan_ballot.decision for r in alive]
     agreed=bool(plans) and all(p is not None and p==plans[0] for p in plans)
     certified=all(r.target_position==target_position for r in alive) and agreed
     covered=guards.issubset({r.get_position() for r in alive})
-    intruded=early or any(a.get_position() in guards for a in attackers)
+    intruded=(first_breach is not None) if mobile else (early or any(a.get_position() in guards for a in attackers))
     # After completion, physically attempt one neighbor step if available.
     blocked=0
     if covered and not mobile:
@@ -523,9 +556,11 @@ def run_integrated_case_d(seed=17,length=7,breadth=7,k=5,f=1,layout='near',fault
             for cell in sorted(guards.intersection(grid.get_neighbors(*a.get_position()))):
                 try: engine.request_move(a,*cell); intruded=True
                 except ValueError: blocked+=1
-    if engine.events: engine.run()
+    if engine.events and not mobile: engine.run()
     safety=engine.authorization_conflicts==0 and engine.invalid_certificates==0
     success=certified and covered and safety and not intruded
+    if mobile:
+        success = success and termination == "DEFENSE_SUCCESS"
     result={'success':success,'status':'CONDITIONAL_PASS' if success else 'INCOMPLETE',
         'seed':seed,'grid':f'{length}x{breadth}','k':k,'f':f,'actual_byzantine':len(attackers),'crashed':sum(r.status=='CRASHED' for r in defenders),'layout':layout,'fault':fault,
         'surrounded':covered,'agreed':agreed,'certified':certified,'intrusion_blocked':covered and not intruded and blocked>0,
@@ -557,6 +592,11 @@ def run_integrated_case_d(seed=17,length=7,breadth=7,k=5,f=1,layout='near',fault
             intrusion_blocked=covered and not intruded and engine.attacker_guard_denials>0,
             attacker_guard_cells=len(occupied), full_takeover=full,
             fault_bound_exceeded=over_budget,
+            first_breach_time=None if first_breach is None else round(first_breach,4),
+            benign_guard_cells=len(guards.intersection(r.get_position() for r in alive)),
+            occupied_guard_cells=len(guards.intersection(r.get_position() for r in all_robots)),
+            termination_reason=termination or 'EVENT_QUEUE_EXHAUSTED',
+            unprocessed_events=len(engine.events),
             status='FULL_TAKEOVER' if full else 'TARGET_COMPROMISED' if intruded else 'DEFENSE_SUCCESS' if success else 'DEFENSE_INCOMPLETE',
             note='Mobile attackers explore using local sensing and physical move feedback; no guaranteed defense for arbitrary starts. Over-budget runs are outside the Byzantine fault guarantee.' if over_budget else 'Mobile attackers explore using local sensing and physical move feedback. Conditional defense only; no universal early-intrusion guarantee.')
     return defenders,attackers,engine,result

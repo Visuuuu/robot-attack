@@ -22,3 +22,15 @@
 .editor-board button.cell:hover,.editor-board button.cell:focus-visible{outline:2px solid #ffe28a;outline-offset:-2px;z-index:1}
 .editor-tools{display:flex;flex-direction:column;gap:10px;min-width:0}.editor-tools h3{font-size:15px;margin:0}.editor-tools p{color:#9cb0cd;font-size:12px;line-height:1.55;margin:0}.editor-tools .run-button{margin-left:0;justify-content:center}.editor-coordinate{font-size:12px;color:#ffe28a}.editor-button{padding:8px 11px;text-align:left;color:#eaf0ff;background:#182a45;border:1px solid #345278;border-radius:7px;font-size:12px}.editor-tools .notice{margin:0}.spectator-control{padding:0 22px 8px;text-align:right;color:#99aecb;font-size:11px}.spectator-control label{display:inline-flex;gap:6px;align-items:center}.toolbar{flex-wrap:wrap}
 @media(max-width:780px){.editor-layout{grid-template-columns:1fr;gap:16px;padding:14px}.custom-fields{padding:14px;gap:12px}.arcade-board{padding:3px;gap:2px}.arcade-ghost b,.arcade-target b{font-size:8px}.threat-mark{width:10px;height:10px;font-size:8px}}
+
+/* Dedicated one-click presentation outcomes, separate from the arena editor. */
+.outcome-demos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;padding:24px;}
+.outcome-card{display:flex;flex-direction:column;gap:12px;padding:20px;border:1px solid #2b405e;border-radius:12px;background:#14213a;}
+.outcome-card h3{margin:0;font-size:1.1rem;color:#e9f1ff;}
+.outcome-card p{margin:0;color:#aabbd3;font-size:.9rem;line-height:1.5;flex:1;}
+.outcome-population{display:flex;gap:10px;flex-wrap:wrap;font-size:.8rem;}
+.outcome-population span:first-child{color:#49d7e9}.outcome-population span:last-child{color:#f35b75}
+.outcome-card .run-button{width:100%;justify-content:center;margin-top:4px;}
+.outcome-caption{padding:0 24px 20px;color:#aabbd3;font-size:.85rem;}
+
+.guard-score{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;padding:12px;font-size:.8rem;font-weight:700;color:#aabbd3;}.guard-score span:first-child{color:#49d7e9}.guard-score span:nth-child(2){color:#f35b75}.guard-score strong{color:#ffdb55}

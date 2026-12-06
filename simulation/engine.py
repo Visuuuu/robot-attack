@@ -147,8 +147,13 @@ class SimulationEngine:
         print("\nSIMULATION EVENTS")
         print("-----------------------")
 
-        while len(self.events) > 0:
-
+        while True:
+            # Optional experiment endpoint: observes completed physical states
+            # and protocol decisions; never sends information to robots.
+            if getattr(self, 'stop_when', None) is not None and self.stop_when():
+                break
+            if not self.events:
+                break
             event = self.process_next_event()
 
             event_type = event[2]

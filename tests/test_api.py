@@ -157,6 +157,8 @@ class SimulationAPITests(unittest.TestCase):
         scenarios = [
             ('mobile',5,1,[[3,4],[4,6],[6,4],[4,2],[7,7]],'DEFENSE_SUCCESS',0),
             ('mobile',5,1,[[1,1],[1,7],[7,1],[7,7],[3,3]],'TARGET_COMPROMISED',1),
+            ('mobile',16,5,[[4,2],[4,6],[6,4],[3,4],[7,1],[1,6],[2,6],[1,1],[7,2],[3,1],[7,3],[3,3],[2,7],[2,3],[6,6],[2,2]],'TARGET_COMPROMISED',2),
+            ('mobile_over_budget',9,5,[[4,2],[4,6],[6,4],[3,4],[3,3],[7,1],[1,6],[2,6],[1,1]],'TARGET_COMPROMISED',3),
             ('mobile_over_budget',8,4,[[1,1],[1,7],[7,1],[7,7],[2,4],[4,6],[6,4],[4,2]],'FULL_TAKEOVER',4),
             ('mobile_over_budget',9,5,[[1,1],[1,7],[7,1],[7,7],[2,4],[4,6],[6,4],[4,2],[7,5]],'FULL_TAKEOVER',4),
         ]
@@ -168,7 +170,16 @@ class SimulationAPITests(unittest.TestCase):
                 self.assertEqual(data['status'],status)
                 self.assertEqual(metrics['attacker_guard_cells'],occupied)
                 self.assertGreater(metrics['attacker_moves'],0)
-                self.assertEqual(metrics['fault_bound_exceeded'],f>=4)
+                self.assertEqual(metrics['fault_bound_exceeded'],fault=='mobile_over_budget')
+                self.assertEqual(metrics['occupied_guard_cells'],4)
+                self.assertEqual(metrics['benign_guard_cells'],4-occupied)
+                self.assertEqual(metrics['termination_reason'],'FULL_TAKEOVER' if occupied==4 else 'PERIMETER_COMPROMISED' if occupied else 'DEFENSE_SUCCESS')
+                self.assertEqual(metrics['first_breach_time'] is None,occupied==0)
+                if 0<occupied<4:
+                    self.assertGreater(metrics['time'],metrics['first_breach_time'])
+                if occupied==4:
+                    self.assertEqual(data['timeline'][-1]['type'],'move_completed')
+                    self.assertGreater(metrics['unprocessed_events'],0)
                 self.assertEqual(data['success'],status=='DEFENSE_SUCCESS')
                 positions={r['id']:r['position'] for r in data['initial_robots']}
                 for event in data['timeline']:
@@ -184,6 +195,33 @@ class SimulationAPITests(unittest.TestCase):
         config=dict(case='D',rows=7,cols=7,robots=8,malicious=4,target=[4,4])
         self.assertEqual(self.client.post('/api/simulations/custom',json={**config,'fault':'mobile'}).status_code,422)
         self.assertEqual(self.client.post('/api/simulations/custom',json={**config,'fault':'mobile_over_budget','malicious':3}).status_code,422)
+
+    def test_expanded_fault_population_bounds(self):
+        for k,f in [(13,4),(16,5)]:
+            with self.subTest(k=k,f=f):
+                payload=dict(case='D',rows=7,cols=7,robots=k,malicious=f,target=[4,4],fault='mobile')
+                response=self.client.post('/api/simulations/custom',json=payload)
+                self.assertEqual(response.status_code,200,response.text[:200])
+                data=response.json()
+                self.assertNotEqual(data['status'],'ERROR')
+                self.assertEqual(sum(r['malicious'] for r in data['initial_robots']),f)
+                self.assertFalse(data['metrics']['fault_bound_exceeded'])
+                self.assertEqual(self.client.post('/api/simulations/custom',json={**payload,'robots':k-1}).status_code,422)
+                self.assertEqual(self.client.post('/api/simulations/custom',json={**payload,'fault':'mobile_over_budget'}).status_code,422)
+                get=self.client.get(f'/api/simulations/D2?robots={k}&malicious={f}&fault=mobile')
+                self.assertEqual(get.status_code,200)
+                self.assertNotEqual(get.json()['status'],'ERROR')
+        self.assertEqual(self.client.post('/api/simulations/custom',json={**payload,'robots':17}).status_code,422)
+        self.assertEqual(self.client.post('/api/simulations/custom',json={**payload,'malicious':6}).status_code,422)
+
+    def test_initial_full_takeover_stops_before_processing_events(self):
+        payload=dict(case='D',rows=7,cols=7,robots=8,malicious=4,target=[4,4],fault='mobile_over_budget',starts=[[1,1],[1,7],[7,1],[7,7],[3,4],[4,3],[4,5],[5,4]])
+        data=self.client.post('/api/simulations/custom',json=payload).json()
+        self.assertEqual(data['status'],'FULL_TAKEOVER')
+        self.assertEqual(data['metrics']['first_breach_time'],0)
+        self.assertEqual(data['events_processed'],0)
+        self.assertEqual(data['metrics']['attacker_moves'],0)
+        self.assertEqual(data['metrics']['occupied_guard_cells'],4)
 
     def test_large_run_keeps_complete_trace(self):
         data=self.client.post('/api/simulations/custom',json=dict(case='C',rows=15,cols=15,robots=10,target=[4,4],starts=[[2,12],[4,10],[2,8],[9,8],[10,13],[10,3],[10,9],[7,10],[7,12],[5,12]])).json()
