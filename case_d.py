@@ -4,7 +4,7 @@ from simulation.grid import Grid
 from simulation.target import Target
 from simulation.sensor import TargetSensor
 from simulation.engine import SimulationEngine
-from simulation.messaging import Messaging
+from simulation.authenticated_messaging import AuthenticatedMessaging
 from simulation.case_d_robot import CaseDDefender, ByzantineRobot
 
 
@@ -14,7 +14,7 @@ def run_case_d(seed=17, verbose=False):
     target = Target(4, 4)
     sensor = TargetSensor(target)
     engine = SimulationEngine()
-    network = Messaging(engine, 0.01)
+    network = AuthenticatedMessaging(engine, 0.01)
     engine.set_environment(grid, target)
     engine.set_messaging(network)
 

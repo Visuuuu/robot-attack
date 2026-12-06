@@ -19,6 +19,19 @@ class CaseDDefender(ReservationRobot):
         self.sensed_target = None
         self.accepted_target = None
         self.search_done = False
+        # Robot-local failure detector: bounded progress retries, not a global clock.
+        self.retry_generation = 0
+        self.retries_without_move = 0
+        self.max_retries = 6
+        self.retry_delay = 1.5  # movement takes one unit; messages normally 0.01
+        self.timeouts = 0
+        self.move_denials = 0
+        self.cancelled_requests = 0
+        self.pending_retry_event = None
+        # One active grant per cell: a benign voter never grants two
+        # competing reservations for the same destination simultaneously.
+        self.grant_locks = {}  # cell -> (requester_id, request_number)
+        self.conflicting_grants_deferred = 0
 
     def configure_defense(self, engine, messaging, peers, grid, sensor):
         self.configure(engine, messaging, peers)
@@ -73,8 +86,161 @@ class CaseDDefender(ReservationRobot):
                     self.status = "TARGET_KNOWN"
                 return
 
+    def cancel_pending_retry(self):
+        if self.pending_retry_event is not None:
+            self.engine.cancel_event(self.pending_retry_event)
+            self.pending_retry_event = None
+
+    def schedule_retry(self):
+        """Request a local timer event; no robot reads the simulator clock."""
+        self.cancel_pending_retry()
+        self.retry_generation += 1
+        self.pending_retry_event = self.engine.schedule_event(
+            self.retry_delay,
+            "MESSAGE_DELIVERY",
+            {
+                "sender": self.robot_id,
+                "receiver": self.robot_id,
+                "type": "CASE_D_RETRY",
+                "content": {"clock": self.clock, "generation": self.retry_generation},
+            },
+        )
+
+    def cancel_request(self):
+        """Revoke an old request and release grants it may be blocking."""
+        if self.request is None:
+            return
+        number = self.request["number"]
+        self.broadcast("CELL_CANCEL", {"number": number})
+        self.request = None
+        self.waiting_for = []
+        self.cancelled_requests += 1
+        self.status = "WAITING"
+        self.release_deferred()
+
+    def request_next_cell(self):
+        if self.search_done or self.status in ("MOVING", "STALLED") or self.request is not None:
+            return
+        if self.retries_without_move >= self.max_retries:
+            self.status = "STALLED"
+            return
+        cell = self.choose_next_position()
+        if cell is None:
+            self.status = "WAITING_FOR_QUORUM"
+            return
+        super().request_next_cell()
+        if self.status == "REQUESTING":
+            self.schedule_retry()
+
+    def begin_move(self):
+        if self.request is None or self.status != "REQUESTING":
+            return
+        try:
+            self.engine.request_move(self, *self.request["cell"])
+        except ValueError:
+            # The engine enforces physical occupancy only; the robot must
+            # decide to withdraw and retry rather than treat denial as progress.
+            self.move_denials += 1
+            self.retries_without_move += 1
+            self.cancel_request()
+            self.schedule_retry()
+            return
+        self.status = "MOVING"
+        self.cancel_pending_retry()
+        self.retry_generation += 1  # discard outstanding request timeouts
+
+    def on_retry(self, generation):
+        if generation != self.retry_generation or self.search_done or self.status == "STALLED":
+            return
+        if self.status == "MOVING":
+            return
+        self.pending_retry_event = None
+        if self.request is not None:
+            self.timeouts += 1
+            self.retries_without_move += 1
+            self.cancel_request()
+        # No progress has occurred: retry with a new request number so stale
+        # CELL_GRANT messages cannot authorize the replacement request.
+        self.request_next_cell()
+
+    def release_grant(self, sender, number=None, vacated_cell=None):
+        for cell, owner in list(self.grant_locks.items()):
+            if owner[0] != sender:
+                continue
+            if number is not None and owner[1] != number:
+                continue
+            if vacated_cell is not None and tuple(vacated_cell) == tuple(cell):
+                # A peer now occupies its granted destination: preserve lock.
+                continue
+            del self.grant_locks[cell]
+        self.release_deferred()
+
+    def receive_cell_request(self, message):
+        sender = message["sender"]
+        content = message["content"]
+        cell = tuple(content["cell"])
+        number = content["number"]
+        self.clock = max(self.clock, content["clock"]) + 1
+        other_priority = (content["stamp"], sender)
+        mine = (self.request["stamp"], self.robot_id) if self.request else None
+        blocked_by_me = cell == self.get_position() or (
+            self.request is not None and cell == tuple(self.request["cell"])
+            and (self.status == "MOVING" or mine < other_priority)
+        )
+        existing = self.grant_locks.get(cell)
+        if blocked_by_me or (existing is not None and existing != (sender, number)):
+            entry = (sender, number, cell)
+            if entry not in self.deferred:
+                self.deferred.append(entry)
+                if existing is not None:
+                    self.conflicting_grants_deferred += 1
+            return
+        self.grant_locks[cell] = (sender, number)
+        self.send(sender, "CELL_GRANT", {"number": number})
+
+    def release_deferred(self):
+        retained = []
+        for sender, number, cell in self.deferred:
+            mine = (self.request["stamp"], self.robot_id) if self.request else None
+            # Deferred request timestamps are not retained in the legacy tuple.
+            # Conservatively defer while our own request targets the same cell.
+            blocked = (cell == self.get_position() or
+                       (self.request is not None and tuple(self.request["cell"]) == tuple(cell)) or
+                       (cell in self.grant_locks and self.grant_locks[cell] != (sender, number)))
+            if blocked:
+                retained.append((sender, number, cell))
+            else:
+                self.grant_locks[cell] = (sender, number)
+                self.send(sender, "CELL_GRANT", {"number": number})
+        self.deferred = retained
+
     def receive_message(self, message):
         kind = message["type"]
+        if kind == "CELL_REQUEST":
+            self.inbox.append(message)
+            self.receive_cell_request(message)
+            return
+        if kind == "POSITION_UPDATE":
+            self.inbox.append(message)
+            content = message["content"]
+            self.clock = max(self.clock, content["clock"]) + 1
+            self.release_grant(message["sender"], vacated_cell=content["cell"])
+            return
+        if kind == "CASE_D_RETRY":
+            if message["sender"] == self.robot_id:
+                self.on_retry(message["content"]["generation"])
+            return
+        if kind == "CELL_CANCEL":
+            self.inbox.append(message)
+            sender = message["sender"]
+            content = message["content"]
+            self.clock = max(self.clock, content["clock"]) + 1
+            if sender not in self.peers:
+                return
+            self.deferred = [item for item in self.deferred
+                             if not (item[0] == sender and item[1] == content["number"])]
+            self.release_grant(sender, number=content["number"])
+            return
         if kind == "TARGET_CLAIM" or kind == "START_POSITION":
             self.inbox.append(message)
             sender = message["sender"]
@@ -113,6 +279,9 @@ class CaseDDefender(ReservationRobot):
         self.row = row
         self.col = col
         self.moves_completed += 1
+        self.retries_without_move = 0
+        self.cancel_pending_retry()
+        self.retry_generation += 1
         self.search_done = True
         self.request = None
         self.status = "WAITING_FOR_QUORUM"
@@ -140,7 +309,7 @@ class ByzantineRobot(Robot):
 
     def send_attack(self, receiver_id, message_type, position):
         self.messaging.send_message(
-            self.robot_id,
+            self if getattr(self.messaging, "authenticated", False) else self.robot_id,
             receiver_id,
             message_type,
             {"position": position, "clock": self.sent + 1}

@@ -21,7 +21,17 @@ class HardenedCaseDDefender(CaseDDefender):
         kind = message.get("type")
         content = message.get("content")
 
-        if sender not in self.peers or not isinstance(content, dict):
+        if not isinstance(content, dict):
+            self.rejected_messages += 1
+            return
+        if kind == "CASE_D_RETRY":
+            if (sender != self.robot_id or type(content.get("generation")) is not int
+                    or type(content.get("clock")) is not int):
+                self.rejected_messages += 1
+                return
+            super().receive_message(message)
+            return
+        if sender not in self.peers:
             self.rejected_messages += 1
             return
 
@@ -48,12 +58,16 @@ class HardenedCaseDDefender(CaseDDefender):
                 self.rejected_messages += 1
                 return
 
-        elif kind == "CELL_GRANT":
+        elif kind in ("CELL_GRANT", "CELL_CANCEL"):
             if type(content.get("number")) is not int:
                 self.rejected_messages += 1
                 return
 
-        elif kind != "POSITION_UPDATE":
+        elif kind == "POSITION_UPDATE":
+            if not self.valid_position(content.get("cell")):
+                self.rejected_messages += 1
+                return
+        else:
             self.rejected_messages += 1
             return
 

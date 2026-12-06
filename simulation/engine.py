@@ -58,6 +58,11 @@ class SimulationEngine:
         )
 
         self.events.append(event)
+        return self.event_number
+
+    def cancel_event(self, event_id):
+        """Cancel a pending timer by its opaque ID (simulation infrastructure)."""
+        self.events = [event for event in self.events if event[1] != event_id]
 
     def process_next_event(self):
 

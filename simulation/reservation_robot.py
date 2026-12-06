@@ -31,7 +31,7 @@ class ReservationRobot(Robot):
         data["clock"] = self.clock
 
         self.messaging.send_message(
-            self.robot_id,
+            self if getattr(self.messaging, "authenticated", False) else self.robot_id,
             receiver,
             message_type,
             data
