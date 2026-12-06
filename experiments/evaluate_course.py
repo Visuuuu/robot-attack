@@ -1,8 +1,8 @@
 """Reproduce the course-scope extension experiments; retain every outcome."""
 import argparse, contextlib, csv, io, json
 from pathlib import Path
-from case_abc_configurable import run_configurable_case
-from case_d_integrated import run_integrated_case_d
+from scenarios.abc import run_configurable_case
+from scenarios.case_d import run_integrated_case_d
 
 
 def evaluate(seeds=(0,1,17)):
@@ -23,11 +23,12 @@ def evaluate(seeds=(0,1,17)):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--seeds',type=int,nargs='+',default=[0,1,17]);p.add_argument('--output',default='course_results');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--seeds',type=int,nargs='+',default=[0,1,17]);p.add_argument('--output',default='outputs/course_results');a=p.parse_args()
     results=evaluate(a.seeds)
     for mode in sorted({r['mode'] for r in results}):
         subset=[r for r in results if r['mode']==mode]
         print(f"{mode}: completed {sum(r['success'] for r in subset)}/{len(subset)}; safety audit {sum(r['protocol_safety'] for r in subset)}/{len(subset)}")
+    Path(a.output).parent.mkdir(parents=True, exist_ok=True)
     Path(a.output+'.json').write_text(json.dumps(results,indent=2))
     keys=sorted({k for r in results for k,v in r.items() if not isinstance(v,(dict,list,tuple))})
     with open(a.output+'.csv','w',newline='') as stream:

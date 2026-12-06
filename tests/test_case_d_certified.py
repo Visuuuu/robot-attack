@@ -2,12 +2,12 @@
 import contextlib
 import io
 import unittest
-from case_d_certified import run_certified_case_d
-from simulation.case_d_agreement import CertifiedVoteState
-from simulation.case_d_safety import HonestCellVoter, has_quorum_certificate, defense_feasibility
-from simulation.authenticated_fault_messaging import AuthenticatedFaultMessaging
+from scenarios.case_d import run_certified_case_d
+from simulation.agreement import CertifiedVoteState
+from simulation.agreement import HonestCellVoter, has_quorum_certificate, defense_feasibility
+from simulation.messaging import AuthenticatedFaultMessaging
 from simulation.engine import SimulationEngine
-from simulation.grid import Grid
+from simulation.world import Grid
 
 
 class CertifiedCaseDTests(unittest.TestCase):

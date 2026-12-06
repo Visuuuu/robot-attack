@@ -1,13 +1,13 @@
 import unittest
 
-from case_d_hardened import run_hardened_case_d
-from simulation.grid import Grid
-from simulation.target import Target
-from simulation.sensor import TargetSensor
+from scenarios.case_d import run_hardened_case_d
+from simulation.world import Grid
+from simulation.world import Target
+from simulation.world import TargetSensor
 from simulation.engine import SimulationEngine
 from simulation.messaging import Messaging
-from simulation.case_d_hardened import HardenedCaseDDefender
-from simulation.case_d_robot import ByzantineRobot
+from simulation.byzantine_legacy import HardenedCaseDDefender
+from simulation.byzantine_legacy import ByzantineRobot
 
 
 class TestCaseDHardening(unittest.TestCase):

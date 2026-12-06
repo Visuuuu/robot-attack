@@ -10,11 +10,11 @@ import json
 from pathlib import Path
 
 from run_cases import run_one
-from case_d_hardened import run_hardened_case_d
-from case_d_certified import run_certified_case_d
+from scenarios.case_d import run_hardened_case_d
+from scenarios.case_d import run_certified_case_d
 
 
-def evaluate(seeds=20, output='evaluation_results.json'):
+def evaluate(seeds=20, output='outputs/evaluation_results.json'):
     records = []
     for name in ('A', 'B'):
         records.append(run_one(name))
@@ -58,6 +58,7 @@ def evaluate(seeds=20, output='evaluation_results.json'):
         'restricted_case_d_sweep': restricted,
         'certified_case_d_sweep': certified,
     }
+    Path(output).parent.mkdir(parents=True, exist_ok=True)
     Path(output).write_text(json.dumps(report, indent=2), encoding='utf-8')
     csv_path = str(Path(output).with_suffix('.csv'))
     with open(csv_path, 'w', newline='', encoding='utf-8') as f:
@@ -87,7 +88,7 @@ def evaluate(seeds=20, output='evaluation_results.json'):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--seeds', type=int, default=20)
-    parser.add_argument('--output', default='evaluation_results.json')
+    parser.add_argument('--output', default='outputs/evaluation_results.json')
     args = parser.parse_args()
     if not 1 <= args.seeds <= 1000:
         parser.error('seeds must be 1..1000')

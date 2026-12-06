@@ -3,14 +3,14 @@ import contextlib
 import io
 import unittest
 
-from case_d_hardened import run_hardened_case_d
-from simulation.authenticated_messaging import AuthenticatedMessaging
-from simulation.case_d_hardened import HardenedCaseDDefender
+from scenarios.case_d import run_hardened_case_d
+from simulation.messaging import AuthenticatedMessaging
+from simulation.byzantine_legacy import HardenedCaseDDefender
 from simulation.engine import SimulationEngine
-from simulation.grid import Grid
+from simulation.world import Grid
 from simulation.robot import Robot
-from simulation.sensor import TargetSensor
-from simulation.target import Target
+from simulation.world import TargetSensor
+from simulation.world import Target
 
 
 class PassiveRobot(Robot):

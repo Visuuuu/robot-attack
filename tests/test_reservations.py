@@ -1,10 +1,10 @@
 import unittest
-from case_a_reservations import run_case_a
-from simulation.grid import Grid
-from simulation.target import Target
+from scenarios.abc import run_case_a
+from simulation.world import Grid
+from simulation.world import Target
 from simulation.engine import SimulationEngine
 from simulation.messaging import Messaging
-from simulation.reservation_robot import ReservationRobot
+from simulation.robot import ReservationRobot
 
 
 class TestReservations(unittest.TestCase):

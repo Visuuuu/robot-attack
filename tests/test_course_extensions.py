@@ -1,10 +1,10 @@
 import contextlib, io, unittest
-from case_d_integrated import run_integrated_case_d, AuditedEngine, BoundedLossNetwork
-from case_abc_configurable import run_configurable_case
-from simulation.course_extensions import CourseDefender, wait_cycle
-from simulation.grid import Grid
-from simulation.target import Target
-from simulation.sensor import TargetSensor
+from scenarios.case_d import run_integrated_case_d, AuditedEngine, BoundedLossNetwork
+from scenarios.abc import run_configurable_case
+from simulation.byzantine import CourseDefender, wait_cycle
+from simulation.world import Grid
+from simulation.world import Target
+from simulation.world import TargetSensor
 from api.main import app
 from fastapi.testclient import TestClient
 

@@ -1,3 +1,9 @@
+# Robot Attack — consolidated technical and development notes
+
+The repository root README has the current commands. All sections below preserve the original development and release documentation, including historical commands, evidence, and scope. Do not use historical installation commands after repository cleanup. The final course-scope addendum is the latest protocol description.
+
+## Earlier development history
+
 # Robot Attack — Development Notes
 
 
@@ -414,3 +420,141 @@ python3 -m unittest discover -s tests -v
 
 Define and test a decentralized request cancellation, replanning, and deadlock-avoidance protocol. Avoid using the simulation engine's global occupancy map as robot knowledge. Then run larger seed sets.
 
+
+
+---
+
+## Historical certified Case D release
+
+# Advanced Case D — Authenticated Quorum Certificates and Adversarial Evaluation
+
+## Install
+
+Overlay the files in this ZIP on the current `robot-attack` project. The overlay expects the **integrated final candidate** already applied. Copy individual files, **do not replace whole directories**. Back up/commit first. It adds an **advanced, separate** Case D executable and extends `evaluate_final.py`; it does not change the Case A/B/C demos or switch the React dashboard's existing Case D playback.
+
+From project root, with Python 3.10+:
+
+```sh
+python3 -m unittest discover -s tests -q
+python3 case_d_certified.py
+python3 evaluate_final.py --seeds 20
+```
+
+Expected for this frozen test environment: **138 tests passed**; certified experiment reports `surrounded=True`, `agreement=True`, `certified=True`, `quorum=4`; evaluation **320/320** *restricted certified* trials, across 7x7, 8x10, 9x9, 11x7, seeds 0–19, and four scenarios (baseline, duplicated messages, delayed votes, silent R5). This count is not 320 distinct arbitrary robot layouts; all layouts use four predefined, one-step-from-perimeter defender starts, shuffled by seed. Outcomes on another code revision may differ.
+
+## Design and course connection
+
+* **Identity-bound messaging** (`simulation/authenticated_messaging.py`, from prior overlay). Sender IDs cannot be forged through normal network send calls; this models trusted radio identity and is **not digital-signature security**.
+* **Sensor corroboration.** A benign defender prepares a target coordinate only after `f+1` different authenticated sensor claims. With at most `f` Byzantine senders, at least one such claim must be benign and based on actual target adjacency. This requires reliable sensors and no false benign claims.
+* **Two-phase authenticated voting** (`simulation/case_d_agreement.py`). Each benign robot prepares at most one value for a topic and epoch, commits only after `n-f` matching prepare votes, and decides only after `n-f` matching commit votes. For `n >= 3f+1`, two `n-f` quorums intersect in at least `n-2f >= f+1` identities, so at least one honest participant is shared. No two honest decisions can conflict *provided honest vote-once and authentic membership*. In the demo `n=5`, `f=1`, quorum=`4`.
+* **Cell safety** (`simulation/case_d_safety.py`) adds an engine-independent test model: one honest vote/lock per destination, with a `n-f` grant-certificate check. This supports the safety argument but is **not wired into the physical movement code**. Physical movement continues to use the earlier cell reservation/retry implementation and engine backstop.
+* **Fault injection** (`simulation/authenticated_fault_messaging.py`) preserves sender identity under drops, duplication, added delays, and sender/receiver crashes; scenarios are deterministic for regression evidence.
+* **Feasibility checks** (`simulation/case_d_safety.py`) are offline evaluation helpers, not information supplied to robots. For interior target, at least 4 surviving honest robots are needed to occupy the four neighbor cells.
+* **Assignment record voting** is available in the generic `CertifiedVoteState(topic='assignment')` and unit-tested with conflicting proposals. It is NOT yet integrated as pre-movement assignment commitment for Case D, and a Byzantine node may lie about its start position. Therefore the final-position agreement assignment requirement is not universally solved.
+
+## Assumptions and limitations — important for oral defense
+
+The certified runner `case_d_certified.py` is **still a restricted Case D scenario**: five known members, four honest defenders with cardinal starting cells two steps from target, one Byzantine R5, trusted message sender identity, honest sensor readings, and eventual delivery of enough honest messages. The geometric center is an *exploration heuristic*, not a leaked target coordinate; however the selected starts are unusually favorable and the attacker is not free to reposition arbitrarily before the guards arrive. Only dimension and seed change in the current sweep.
+
+This is **not full PBFT**. There is no primary election, view change, general replicated state machine, or guarantee of termination under unbounded network delay. Quorum safety and conditional progress are distinguished. The `max_retries` cap can still lead to `STALLED` in permanently blocked situations. Loss of a required honest defender can make an interior surround physically impossible with four defenders.
+
+The physical **early-intrusion impossibility** remains: when the target is unknown and a malicious robot reaches an unguarded neighboring cell before any defender can, communication cannot retroactively prevent that. The old suite contains a negative example.
+
+Test coverage **does not prove** Byzantine-safe movement for arbitrary `k`, `f`, unknown positions, grid sizes, or malicious actions. Do not claim 100% general Case D compliance from the restricted sweep.
+
+## Components added or changed in this overlay
+
+- `simulation/case_d_agreement.py` — reusable authenticated n-f prepare/commit state and certificates
+- `simulation/case_d_certified.py` — certified Case D defender
+- `case_d_certified.py` — executable certified five-robot scenario
+- `simulation/case_d_safety.py` — isolated protocol safety and feasibility models
+- `simulation/authenticated_fault_messaging.py` — authenticated fault-injection transport
+- `tests/test_case_d_certified.py` — tests for agreement, equivocation, ordering, quorum, identity, contention, and feasible/infeasible scenarios
+- `evaluate_final.py` — adds certified sweep and `evaluation_results_certified.csv`
+
+The evaluation script also writes `evaluation_results.json` and `evaluation_results.csv`. Generated results should normally stay out of Git unless deliberately included as final experimental artifacts.
+
+
+---
+
+## Integrated release and final course-scope addendum
+
+# Robot Attack — final integrated release (CSCI 652)
+
+## Install and run
+
+This cumulative overlay includes the previous authentication, recovery, integrated and certified upgrades. It preserves Cases A–C and the original Case D demo as baselines, and adds **D2 / Integrated Case D**. No additional Python or npm packages are required beyond the existing project dependencies. Back up/commit your project first. From the `robot-attack` project root, after downloading the ZIP:
+
+```sh
+unzip -o ~/Downloads/robot_attack_final_patch.zip -d .
+python3 -m unittest discover -s tests -q
+python3 case_d_integrated.py
+python3 case_d_integrated.py --rows 9 --cols 9 --robots 7 --malicious 2 --fault transient_loss
+python3 evaluate_integrated.py --seeds 10
+```
+
+The final command writes `integrated_results.json` and `integrated_results.csv` locally; these are generated outputs, not source. `run_cases.py` and `evaluate_final.py` retain the earlier baseline and certified-mode results. The new evaluator measures D2 instead of silently changing the interpretation of previous results.
+
+Dashboard: restart FastAPI (`python3 -m uvicorn api.main:app --reload --port 8000`) from project root, and Vite (`cd frontend && npm run dev`) in a second terminal; visit `http://127.0.0.1:5173`. Select **Integrated Case D (D2)**. Select 5/1, 7/2, or 10/3 robots/fault bound, grid, favorable/random starts, and fault scenario. Use the timeline slider to examine particular events. Original A–D options remain intact. `npm test` in `frontend` runs replay tests.
+
+## What is integrated
+
+- **Known membership, unknown positions:** every benign robot initially knows its ID, position, grid dimensions, fixed membership and bound f. It learns start positions through authenticated direct broadcasts. Two local 0.30-unit startup windows allow initial occupancy announcements and ready notifications to propagate before moving. This is a new *bounded startup* assumption: all benign initial announcements must reach all benign voters before movement; every survivor's ready message must arrive before the ready snapshot. The tested startup delivery delays and a single retransmission fit these windows; no synchronized clock is read by a robot. Arbitrary startup delay or loss outside these bounds is not supported. The simulator schedules the initial starts together; it does not distribute the roster of positions or decide plans. Membership discovery remains optional.
+- **Discovery:** robots use local BFS, position messages and unverified target hints, and broadcast target claims only after local adjacency sensing. Honest sensor claims are assumed correct. At least f+1 independent matching claims contain at least one honest claim. For f<=3, a witness waits near the object; larger f may need a different search strategy.
+- **Agreement:** each robot uses the same `CertifiedVoteState` for target and complete assignment values. Prepare and commit are distinct authenticated messages. A robot votes once per phase/topic/epoch. Require q=k-f distinct votes. Once a target is certified, each participant independently computes the minimum total Manhattan-distance assignment using its frozen ready-start snapshot. The assignment certificate is required before final-position routing. An in-flight exploration step may finish before switching. Duplicate and reordered votes do not change a decision. This is a fixed-epoch two-phase quorum protocol, not full PBFT (no primary/view change or replicated log).
+- **Mutual exclusion:** each robot is a local cell voter. Requests and grants bind requester, exact request number, and destination. Initial occupancy locks and active destination locks are distinct. A benign voter cannot issue competing grants while a cell is locked. A requester needs k-f distinct grants (including a local vote if granted) before calling the movement engine. A completed mover keeps its destination lock while occupying the cell and releases the old cell only after physically leaving it. A cancelled request is retired permanently; a delayed request or grant cannot revive it. An authenticated release cannot free another robot's ownership. Lamport clocks annotate messages; D2 uses first-accepted quorum locks, not Ricart–Agrawala's exact all-peer priority rule. A/B/C retain their baseline algorithms.
+- **Safety argument:** two q=k-f quorums intersect in at least k-2f >= f+1 members when k>=3f+1. At least one shared member is honest, so conflicting votes or simultaneously live locks for two benign owners cannot both be certified under the specified assumptions. Honest initial occupied cells require the startup delivery invariant. An honest request cancelled before motion cannot use late grants; its current source lock is held until departure. A passive engine audit checks the actual grant set and honest voter locks, and detects a competing benign authorization *before* the engine physical validity check. The engine remains a physical safeguard; malicious robots that ignore the protocol can still attempt physical conflicts.
+- **Recovery:** failed requests are cancelled, retries use deterministic per-ID backoff, local BFS avoids known occupied/denied cells, and a robot may request that a peer occupying its certified guard cell move aside. The yielding peer validates the committed plan and reserves an alternate cell using the same quorum mechanism. Local retry, request, replan and movement budgets stop nonprogress; `STALLED` is failure, not successful recovery. This is targeted conflict recovery rather than a complete distributed wait-for-graph cycle detector or universal deadlock freedom.
+- **Faults:** simulated authenticated endpoints, false/equivocating target votes, bogus assignment votes, silent identities, duplicate packets, reordered delivery, one bounded retransmission of each relevant packet, first-copy loss of honest packets, stale cancelled requests, and startup crash inside or outside the fault budget. `within_budget_crash` substitutes one crash for a Byzantine identity: actual Byzantine count f-1 and one startup crash (after initial occupancy announcement, before ready); `crash` adds a crash on top of f malicious identities and intentionally exceeds the configured budget. Permanent loss of grants intentionally prevents progress. Retransmissions increase message overhead. No recovery from arbitrary later crashes or permanent network partition is claimed.
+- **Scalability:** D2 accepts configurable grid dimensions, k, f, and initial positions (interior target; CLI/API supports near and random layouts). The dashboard provides three population choices and four grids. The original assignment solver enumerates ordered selections for at most four cells; cost grows roughly as k^4, so this is not a large-population optimal implementation. More than three Byzantine witnesses and arbitrary physical deployment are not verified. Cases A–C remain existing baseline layouts, not fully generalized. For an interior target need at least four operational honest robots as well as k>=3f+1.
+
+## Verified evidence in the packaged test environment
+
+Python: **150 tests passed**, including actual assignment-driven movement, real cell voter contention, startup locks, replay protection, loss, early intrusion, 3 fault bounds, yielding, and API regression. Frontend replay tests: **8 tests passed**. Frontend full production build was not verified in this Linux environment; use your existing Mac dependencies and `npm run build`.
+
+`evaluate_integrated.py --seeds 10` produced **690 trials** (seeds 0–9), using 3 grids (7x7, 9x9, 8x10), 3 population/fault-bound pairs (5/1, 7/2, 10/3), and seven favorable-layout fault conditions, plus random starts and deliberately adverse cases. All results, including failures, are saved. Favorable layouts have target-adjacent or nearby starts, with extra identities elsewhere and one attacker near a guard cell; they are not uniformly random.
+
+| Trial group | Completed / attempted | Passed benign authorization audit |
+|---|---:|---:|
+| False votes | 89/90 | 90/90 |
+| Silent peers | 90/90 | 90/90 |
+| Duplicate packets | 89/90 | 90/90 |
+| Delayed packets | 90/90 | 90/90 |
+| First honest packet lost | 90/90 | 90/90 |
+| Within-budget startup crash | 88/90 | 90/90 |
+| Stale request replay | 89/90 | 90/90 |
+| Random starts | 23/30 | 30/30 |
+| Early intrusion | 0/10 | 10/10 |
+| Permanent grant loss | 0/10 | 10/10 |
+| Beyond-budget crash | 0/10 | 10/10 |
+
+Total: 625/630 favorable and 23/30 random completions; 0/30 intentionally adverse completions. 690/690 authorization audits passed. Five favorable runs failed in the 7x7, 10-robot setting; all were certified but had a stalled robot and incomplete surround. Across all runs, 2,971 actual movement authorizations after assignment commitment and 238 yielding moves were recorded. The engine rejected 907 movement attempts, mostly in adverse or difficult layouts; physical denial is separately measured, not hidden, and does not imply two benign robots obtained conflicting permission. Audit passes are evidence, not universal proof. A scenario with no authorized movement can pass the safety audit vacuously while failing liveness.
+
+## What the report must not overclaim
+
+This is a conditional, integrated simulation release. `CONDITIONAL_PASS` means the target and assignment certificates agree, benign guards occupy the perimeter, the run has no observed early intrusion and the authorization audit passes. `post_defense_attempts_blocked` records actual attempted post-perimeter moves denied by physics; a zero value is not evidence of an attack being prevented. `time` measures event-queue exhaustion (including local timer events), not CPU runtime. `messages` counts benign send attempts, including retransmissions; the replay displays delivered events, including local timers. Comparisons between old and new modes must account for different scenarios and message metrics.
+
+A Byzantine robot that supplies a plausible ready start, withholds or equivocates on start/ready messages, or otherwise disrupts candidate assignment may cause honest snapshots to disagree or get assigned a guard it refuses to occupy. The immutable epoch cannot recover from that. Full Byzantine reliable broadcast/view changes, membership reconfiguration and arbitrary Byzantine liveness are NOT implemented. Transport identity is enforced in the simulation API, not cryptographic security or isolation against Python code with arbitrary access to simulator internals. The bounded startup assumption is critical to initial-cell safety; later bounded loss/reordering scenarios are tested, not an unrestricted network guarantee.
+
+Early physical intrusion cannot be universally prevented if a malicious robot begins next to the unknown target or reaches a guard cell before defenders. The early scenario explicitly demonstrates that failure. Protocol safety for benign movement is distinct from malicious physical motion. A permanent blockage or too few functioning robots can make completion impossible. This release does not establish full compliance with every possible Case D configuration. The old restricted Case D and certified mode remain useful regression baselines, not the final D2 protocol.
+
+## Course-scope code-freeze addendum
+
+This cumulative overlay adds `CourseDefender` without replacing the tested original A–D or D2 defaults. The new options are intentionally scoped to the project, not a general-purpose distributed computing platform.
+
+- **Configurable A/B/C:** `case_abc_configurable.py --case A|B|C --rows 8 --cols 10 --robots 6`. A has known target and starts; B has known starts only; C starts randomly and learns peer starts through messages. All three share the authenticated reservation and deterministic assignment protocol with f=0. The original demonstrations remain available for comparison. The dashboard exposes an explicit Configurable shared protocol mode. The runner accepts distinct custom starts and target coordinates programmatically. The API exposes 5–15 grid dimensions and 4–10 robots for interior targets; this is not a claim of unlimited scalability.
+- **ACK-based multicast:** fan-out to individual authenticated recipients, per-sender sequence IDs, receiver deduplication, bounded retransmission on missing ACKs, and an exhaustion counter. This is not Byzantine reliable/atomic broadcast and does not impose a global total delivery order. Existing request/version checks handle stale releases and positions. ACKs from an authenticated malicious peer do not establish its cooperation. Startup still assumes delivery within its configured local window.
+- **Distributed wait-for cycle detection:** versioned advisory physical-blocker announcements and local cycle detection. The highest-ID member of an observed cycle may choose a free non-guard neighbor, cancel its pending request, and yield using the normal reservation protocol. A stale or fabricated dependency can trigger unnecessary rerouting, but cannot release held occupancy or bypass authorization. This is not a universal distributed deadlock detector; only single-blocker physical dependencies are modeled. The cycle test explicitly exercises detection and the safe-yield decision, not arbitrary end-to-end cycle resolution.
+- **Primary rotation:** D2 fault option `course` activates a quorum-approved primary change for deterministic assignment proposals when a primary withholds its proposal. Votes stay in the same immutable epoch; the locally computed candidate is validated and previously cast votes never reset. `D_VIEW_CHANGE` and `D_NEW_VIEW` are authenticated messages. This is a PBFT-inspired course demonstration, not full PBFT view transfer, arbitrary new-value reproposal, or Byzantine agreement liveness under asynchrony. Target voting retains the original fixed-epoch protocol. The tested scenario rotates through silent malicious primaries, not all possible equivocation schedules.
+- **Local checkpoint/restart:** `course_restart` crashes one defender after a completed post-commit move. An in-memory deep-copy checkpoint preserves votes, lock table, held cell, counters and pending reliable messages. During downtime the robot ignores protocol traffic and does not move. It restores the checkpoint, retries pending packets, reannounces position and requests current positions from peers. This is simulated restart at a safe boundary, not persistent storage, global rollback or arbitrary mid-motion crash recovery. No physical position rollback is attempted. Temporary crash can exceed the permanent Byzantine fault budget; only tested recovery schedules are claimed.
+- **Loss experiment:** `course_loss` drops the first copy of selected reliable packets and tests retransmission. Permanent loss, unbounded delays, physically impossible early defense and permanently blocked paths remain outside completion guarantees. The engine remains an independent physical backstop; the audit is observational, not an authorization oracle.
+
+### Verification of this addendum
+
+`python3 -m unittest discover -s tests -q`: 156 tests passed in development environment. `npm test`: eight replay tests passed. Vite production build could not run in the development environment because frontend dependencies were absent; run `npm install` (if needed) and `npm run build` locally.
+
+`python3 evaluate_course.py`: 63 runs (36 configurable A/B/C and 27 D2 extension trials); all completed and all passed the authorization safety audit. These are observed results for seeds 0, 1 and 17, not universal guarantees. The earlier 690-run data remains evidence for the previous integrated modes, not for these additional extensions. Record local verification separately.
+
+### Installation and code freeze
+
+Apply this overlay at the root of the original `robot-attack` repository. It includes the preceding cumulative patch files and this addendum's files. Keep existing files not included in the overlay. Run the test suite and `python3 evaluate_course.py`, then locally build/restart the frontend. Use the new D2 fault options `course`, `course_loss`, `course_restart`, or A/B/C Configurable shared protocol in the dashboard. Review `git status` before committing; do not stage dependency folders or ZIP files. Feature development ends here; only fix verified bugs blocking submission.

@@ -1,10 +1,10 @@
 import unittest
 
 from simulation.engine import SimulationEngine
-from simulation.grid import Grid
-from simulation.target import Target
-from simulation.fault_messaging import FaultMessaging
-from simulation.reliable_reservation_robot import ReliableReservationRobot
+from simulation.world import Grid
+from simulation.world import Target
+from simulation.messaging import FaultMessaging
+from simulation.robot import ReliableReservationRobot
 from simulation.robot import Robot
 
 

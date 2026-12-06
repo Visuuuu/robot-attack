@@ -1,7 +1,7 @@
 """Offline diagnostics only: does not influence robot decisions."""
 import contextlib
 import io
-from case_c import run_case_c
+from scenarios.abc import run_case_c
 
 
 def find_wait_cycles(robots):

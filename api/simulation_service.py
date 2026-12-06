@@ -10,9 +10,9 @@ import threading
 from unittest.mock import patch
 
 from run_cases import execute
-from case_d_integrated import run_integrated_case_d
-from case_abc_configurable import run_configurable_case
-from simulation.case_d_robot import ByzantineRobot
+from scenarios.case_d import run_integrated_case_d
+from scenarios.abc import run_configurable_case
+from simulation.byzantine_legacy import ByzantineRobot
 from simulation.engine import SimulationEngine
 
 _RUN_LOCK = threading.Lock()

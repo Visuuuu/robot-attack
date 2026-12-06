@@ -1,13 +1,277 @@
-"""End-to-end Case D runner. The scenario builder/observer never chooses routes."""
-import argparse, contextlib, io, json, random
-from simulation.case_d_integrated import IntegratedDefender
-from simulation.course_extensions import CourseDefender
-from simulation.case_d_robot import ByzantineRobot
-from simulation.authenticated_fault_messaging import AuthenticatedFaultMessaging
+"""Consolidated scenarios.case_d implementation; protocol definitions retained from the course release."""
+
+
+# ---- case_d ----
+import random
+
+from simulation.world import Grid
+from simulation.world import Target
+from simulation.world import TargetSensor
 from simulation.engine import SimulationEngine
-from simulation.grid import Grid
-from simulation.sensor import TargetSensor
-from simulation.target import Target
+from simulation.messaging import AuthenticatedMessaging
+from simulation.byzantine_legacy import CaseDDefender, ByzantineRobot
+
+
+def run_case_d(seed=17, verbose=False):
+    """Constrained 5-robot/1-Byzantine demonstration, NOT general Case D."""
+    grid = Grid(7, 7)
+    target = Target(4, 4)
+    sensor = TargetSensor(target)
+    engine = SimulationEngine()
+    network = AuthenticatedMessaging(engine, 0.01)
+    engine.set_environment(grid, target)
+    engine.set_messaging(network)
+
+    # Randomize which honest robot gets which starting position.
+    # Positions are deliberately restricted to distance 2 from the target;
+    # a general random-grid Case D explorer is still future work.
+    starts = [(2, 4), (4, 6), (6, 4), (4, 2)]
+    random.Random(seed).shuffle(starts)
+    honest = []
+    for i in range(4):
+        r = CaseDDefender("R" + str(i + 1), starts[i][0], starts[i][1])
+        honest.append(r)
+        engine.register_robot(r)
+        network.register_robot(r)
+
+    malicious = ByzantineRobot("R5", 1, 1)
+    engine.register_robot(malicious)
+    network.register_robot(malicious)
+    malicious.configure_attacker(network)
+
+    all_ids = [r.robot_id for r in honest] + [malicious.robot_id]
+    for r in honest:
+        r.configure_defense(
+            engine, network,
+            [name for name in all_ids if name != r.robot_id],
+            grid, sensor
+        )
+
+    # R5 lies differently to different receivers (equivocation).
+    malicious.send_attack("R1", "TARGET_CLAIM", (1, 7))
+    malicious.send_attack("R2", "TARGET_CLAIM", (7, 1))
+    malicious.send_attack("R3", "TARGET_CLAIM", (1, 7))
+    malicious.send_attack("R4", "TARGET_CLAIM", (7, 1))
+    malicious.send_attack("R1", "START_POSITION", (7, 7))
+    malicious.send_attack("R2", "START_POSITION", (2, 2))
+
+    for r in honest:
+        r.start()
+    engine.run()
+    defense_time = engine.current_time
+
+    # Intrusion attempted AFTER guarded perimeter is established.
+    # A malicious robot can move freely to unoccupied valid cells;
+    # the simulator only enforces the physical single-occupancy rule.
+    path = [(2, 1), (3, 1), (3, 2), (3, 3), (3, 4)]
+    intrusion_blocked = False
+    for cell in path:
+        try:
+            engine.request_move(malicious, cell[0], cell[1])
+            engine.run()
+        except ValueError:
+            intrusion_blocked = True
+            break
+
+    guarded_cells = set(target.get_surrounding_positions(grid))
+    defender_cells = set(r.get_position() for r in honest)
+    surrounded = guarded_cells == defender_cells
+    agreed = all(r.accepted_target == (4, 4) for r in honest)
+    attacker_reached_neighbor = malicious.get_position() in guarded_cells
+    outcome = {
+        "surrounded": surrounded,
+        "agreed": agreed,
+        "intrusion_blocked": intrusion_blocked,
+        "attacker_reached_neighbor": attacker_reached_neighbor,
+        "defender_moves": sum(r.moves_completed for r in honest),
+        "messages": sum(r.messages_sent for r in honest) + malicious.sent,
+        "defense_time": defense_time,
+        "time_after_attack": engine.current_time,
+    }
+    if verbose:
+        print("CASE D - RESTRICTED BYZANTINE PROTOTYPE")
+        for r in honest:
+            print(r.robot_id, r.get_position(), r.status,
+                  "accepted target:", r.accepted_target)
+        print("Malicious:", malicious.get_position())
+        for key in outcome:
+            print(key + ":", outcome[key])
+    return honest, malicious, engine, outcome
+
+
+def cli_case_d():
+    run_case_d(verbose=True)
+
+
+# ---- case_d_hardened ----
+# Case D experiment with untrusted input validation (restricted scenario).
+
+from simulation.byzantine_legacy import ByzantineRobot
+from simulation.byzantine_legacy import HardenedCaseDDefender
+
+
+def run_hardened_case_d(seed=17, length=7, breadth=7, target_position=None):
+    """Restricted authenticated Case D, configurable dimensions and interior target.
+
+    Deliberately positions four benign robots one step away from the perimeter.
+    This is not a general unknown-start exploration solution.
+    """
+    grid = Grid(length, breadth)
+    if target_position is None:
+        target_position = ((length + 1) // 2, (breadth + 1) // 2)
+    tr, tc = target_position
+    if not (3 <= tr <= length - 2 and 3 <= tc <= breadth - 2):
+        raise ValueError("Restricted demonstration needs target >=2 cells from edges")
+    target = Target(tr, tc)
+    engine = SimulationEngine()
+    network = AuthenticatedMessaging(engine, 0.01)
+    engine.set_environment(grid, target)
+    engine.set_messaging(network)
+    sensor = TargetSensor(target)
+
+    starts = [(tr - 2, tc), (tr, tc + 2), (tr + 2, tc), (tr, tc - 2)]
+    random.Random(seed).shuffle(starts)
+
+    honest = []
+    for i in range(4):
+        row, col = starts[i]
+        robot = HardenedCaseDDefender("R" + str(i + 1), row, col)
+        engine.register_robot(robot)
+        network.register_robot(robot)
+        honest.append(robot)
+
+    attacker_start = next((cell for cell in ((r, c) for r in range(1, length + 1)
+                                               for c in range(1, breadth + 1))
+                           if cell not in starts and cell != target.get_position()), None)
+    attacker = ByzantineRobot("R5", *attacker_start)
+    engine.register_robot(attacker)
+    network.register_robot(attacker)
+    attacker.configure_attacker(network)
+
+    ids = [robot.robot_id for robot in honest] + ["R5"]
+    for robot in honest:
+        peers = [name for name in ids if name != robot.robot_id]
+        robot.configure_defense(engine, network, peers, grid, sensor)
+
+    # Malicious equivocation and deliberately malformed reports.
+    attacker.send_attack("R1", "TARGET_CLAIM", (1, 7))
+    attacker.send_attack("R2", "TARGET_CLAIM", (7, 1))
+    attacker.send_attack("R3", "TARGET_CLAIM", (1, 7))
+    attacker.send_attack("R4", "TARGET_CLAIM", (7, 1))
+    attacker.send_attack("R1", "TARGET_CLAIM", (999, 999))
+    network.send_message(attacker, "R2", "TARGET_CLAIM", {"position": "bad", "clock": 8})
+    network.send_message(attacker, "R3", "CELL_GRANT", {"number": "bad", "clock": 9})
+    network.send_message(attacker, "R4", "UNRECOGNIZED", {"clock": 10})
+
+    for robot in honest:
+        robot.start()
+    engine.run()
+
+    expected = set(target.get_surrounding_positions(grid))
+    actual = set(robot.get_position() for robot in honest)
+    outcome = {
+        "surrounded": actual == expected,
+        "agreed": all(robot.accepted_target == (tr, tc) for robot in honest),
+        "invalid_messages_rejected": sum(robot.rejected_messages for robot in honest),
+        "equivocations_detected": sum(robot.equivocations for robot in honest),
+        "defense_time": engine.current_time,
+        "messages_sent_by_defenders": sum(robot.messages_sent for robot in honest),
+        "moves_completed": sum(robot.moves_completed for robot in honest),
+        "timeouts": sum(robot.timeouts for robot in honest),
+        "move_denials": sum(robot.move_denials for robot in honest),
+        "conflicting_grants_deferred": sum(robot.conflicting_grants_deferred for robot in honest),
+        "stalled_robots": sum(robot.status == "STALLED" for robot in honest),
+    }
+    return honest, attacker, engine, outcome
+
+
+def cli_case_d_hardened():
+    honest, attacker, engine, outcome = run_hardened_case_d()
+    print("CASE D — HARDENED MESSAGE VALIDATION")
+    for key in outcome:
+        print(key + ":", outcome[key])
+
+
+# ---- case_d_certified ----
+# Certified restricted Case D experiment: no central robot coordination.
+from simulation.messaging import AuthenticatedFaultMessaging
+from simulation.byzantine_legacy import CertifiedCaseDDefender
+
+
+def run_certified_case_d(seed=17, length=7, breadth=7, target_position=None, faults=None):
+    grid = Grid(length, breadth)
+    if target_position is None:
+        target_position = ((length + 1) // 2, (breadth + 1) // 2)
+    tr, tc = target_position
+    if not (3 <= tr <= length - 2 and 3 <= tc <= breadth - 2):
+        raise ValueError("Restricted scenario requires an interior target with margin")
+    target = Target(tr, tc)
+    engine = SimulationEngine()
+    network = AuthenticatedFaultMessaging(engine, 0.01) if faults else AuthenticatedMessaging(engine, 0.01)
+    if faults:
+        network.duplicate_types.update(faults.get("duplicate_types", ()))
+        network.drop_types.update(faults.get("drop_types", ()))
+        network.extra_delays.update(faults.get("extra_delays", {}))
+    engine.set_environment(grid, target)
+    engine.set_messaging(network)
+    sensor = TargetSensor(target)
+    starts = [(tr-2,tc), (tr,tc+2), (tr+2,tc), (tr,tc-2)]
+    random.Random(seed).shuffle(starts)
+    honest = []
+    for i, (r,c) in enumerate(starts, start=1):
+        robot = CertifiedCaseDDefender(f"R{i}", r, c)
+        engine.register_robot(robot)
+        network.register_robot(robot)
+        honest.append(robot)
+    attacker_start = next((p for p in ((r,c) for r in range(1,length+1)
+        for c in range(1,breadth+1)) if p not in starts and p != (tr,tc)))
+    attacker = ByzantineRobot("R5", *attacker_start)
+    engine.register_robot(attacker)
+    network.register_robot(attacker)
+    attacker.configure_attacker(network)
+    names = [r.robot_id for r in honest] + ["R5"]
+    for robot in honest:
+        robot.configure_defense(engine, network, [n for n in names if n != robot.robot_id], grid, sensor)
+    if faults:
+        for identity in faults.get("crashed", ()):
+            network.crash(identity)
+    # Byzantine tries fake target claims and voting for a bogus location.
+    for receiver in [r.robot_id for r in honest]:
+        attacker.send_attack(receiver, "TARGET_CLAIM", (1,1))
+        for kind in ("BFT_PREPARE", "BFT_COMMIT"):
+            network.send_message(attacker, receiver, kind,
+                {"clock": 11, "topic": "target", "epoch": 0, "value": (1,1)})
+    for robot in honest:
+        robot.start()
+    engine.run()
+    expected = set(target.get_surrounding_positions(grid))
+    results = {
+        "surrounded": {r.get_position() for r in honest} == expected,
+        "agreement": all(r.accepted_target == (tr,tc) for r in honest),
+        "certified": all(r.certified_target is not None for r in honest),
+        "quorum": len(honest[0].target_ballot.decision_certificate or ()),
+        "consistent_certificates": len({r.certified_target[0] for r in honest if r.certified_target}) <= 1,
+        "move_denials": sum(r.move_denials for r in honest),
+        "stalled": sum(r.status == "STALLED" for r in honest),
+        "time": engine.current_time,
+        "messages": sum(r.messages_sent for r in honest),
+        "scope": "restricted 5 robots, one Byzantine, guarded starts, eventual delivery",
+    }
+    return honest, attacker, engine, results
+
+
+def cli_case_d_certified():
+    robots, attacker, engine, results = run_certified_case_d()
+    print("CASE D CERTIFIED EXPERIMENT")
+    for key, value in results.items():
+        print(f"{key}: {value}")
+
+
+# ---- case_d_integrated ----
+# End-to-end Case D runner. The scenario builder/observer never chooses routes.
+import argparse, contextlib, io, json, random
+from simulation.byzantine import IntegratedDefender
+from simulation.byzantine import CourseDefender
 
 
 class BoundedLossNetwork(AuthenticatedFaultMessaging):
@@ -196,10 +460,14 @@ def run_integrated_case_d(seed=17,length=7,breadth=7,k=5,f=1,layout='near',fault
     return defenders,attackers,engine,result
 
 
-if __name__=='__main__':
+def cli_case_d_integrated():
     p=argparse.ArgumentParser(); p.add_argument('--seed',type=int,default=17); p.add_argument('--rows',type=int,default=7); p.add_argument('--cols',type=int,default=7)
     p.add_argument('--robots',type=int,default=5); p.add_argument('--malicious',type=int,default=1); p.add_argument('--layout',choices=['near','random'],default='near')
     p.add_argument('--fault',choices=['baseline','silent','duplicate','delay','transient_loss','loss','early','crash','within_budget_crash','contention','course','course_loss','course_restart'],default='baseline'); a=p.parse_args()
     with contextlib.redirect_stdout(io.StringIO()):
         _,_,_,out=run_integrated_case_d(a.seed,a.rows,a.cols,a.robots,a.malicious,a.layout,a.fault)
     print(json.dumps(out,indent=2))
+
+
+if __name__ == '__main__':
+    cli_case_d_integrated()

@@ -1,7 +1,7 @@
 import unittest
 
-from case_c import run_case_c
-from simulation.case_c_robot import CaseCRobot
+from scenarios.abc import run_case_c
+from simulation.search import CaseCRobot
 
 
 class TestCaseC(unittest.TestCase):

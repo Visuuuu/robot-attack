@@ -2,8 +2,8 @@
 import contextlib
 import io
 import unittest
-from case_d_integrated import run_integrated_case_d
-from simulation.case_d_integrated import CellVoter
+from scenarios.case_d import run_integrated_case_d
+from simulation.byzantine import CellVoter
 
 
 class IntegratedCaseDTests(unittest.TestCase):

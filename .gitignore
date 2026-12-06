@@ -31,3 +31,34 @@ frontend/dist/
 # Generated simulation artifacts
 outputs/
 results.json
+
+# Robot Attack generated results and local packages
+/outputs/
+/results.json
+/integrated_results.json
+/integrated_results.csv
+/course_results.json
+/course_results.csv
+/course_final_results.json
+/course_final_results.csv
+/evaluation_results.json
+/evaluation_results.csv
+/evaluation_results_certified.csv
+/final_integrated_results*.csv
+/final_integrated_results*.json
+/*.zip
+/*.log
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.idea/
+.DS_Store
+.env
+.env.*
+node_modules/
+dist/
+build/
+*.egg-info/

@@ -3,11 +3,12 @@ import argparse
 import contextlib
 import io
 import json
+from pathlib import Path
 
-from case_a_reservations import run_case_a
-from case_b import run_case_b
-from case_c import run_case_c
-from case_d import run_case_d
+from scenarios.abc import run_case_a
+from scenarios.abc import run_case_b
+from scenarios.abc import run_case_c
+from scenarios.case_d import run_case_d
 
 
 def run_one(case_name, seed=17, verbose=False):
@@ -102,7 +103,7 @@ def main():
     parser = argparse.ArgumentParser(description="Robot Attack evaluation")
     parser.add_argument("--seeds", type=int, default=0,
                         help="run this many additional random seeds for Case C")
-    parser.add_argument("--output", default="results.json",
+    parser.add_argument("--output", default="outputs/results.json",
                         help="JSON report path")
     args = parser.parse_args()
 
@@ -122,6 +123,7 @@ def main():
         print(f"Successful: {successes}/{len(trials)}")
         display(trials)
 
+    Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     with open(args.output, "w", encoding="utf-8") as file:
         json.dump(report, file, indent=2)
     print("\nResults saved to", args.output)

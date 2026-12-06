@@ -1,9 +1,9 @@
 import unittest
 
-from simulation.authenticated_messaging import AuthenticatedMessaging
+from simulation.messaging import AuthenticatedMessaging
 from simulation.engine import SimulationEngine
 from simulation.robot import Robot
-from case_d_hardened import run_hardened_case_d
+from scenarios.case_d import run_hardened_case_d
 
 
 class TestCaseDAuthentication(unittest.TestCase):

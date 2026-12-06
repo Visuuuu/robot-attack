@@ -1,8 +1,8 @@
 import contextlib
 import io
 import unittest
-from case_c import run_case_c
-from diagnose_case_c import find_wait_cycles
+from scenarios.abc import run_case_c
+from experiments.diagnose_case_c import find_wait_cycles
 
 
 class TestCaseCRoutingFix(unittest.TestCase):

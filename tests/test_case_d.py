@@ -1,10 +1,10 @@
 import unittest
 
-from case_d import run_case_d
-from simulation.case_d_robot import CaseDDefender, ByzantineRobot
+from scenarios.case_d import run_case_d
+from simulation.byzantine_legacy import CaseDDefender, ByzantineRobot
 from simulation.engine import SimulationEngine
-from simulation.grid import Grid
-from simulation.target import Target
+from simulation.world import Grid
+from simulation.world import Target
 
 
 class TestCaseD(unittest.TestCase):

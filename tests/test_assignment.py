@@ -1,8 +1,8 @@
 import unittest
-from simulation.grid import Grid
+from simulation.world import Grid
 from simulation.robot import Robot
-from simulation.assignment import calculate_assignment
-from simulation.assignment import get_distance
+from simulation.world import calculate_assignment
+from simulation.world import get_distance
 
 
 class TestAssignment(unittest.TestCase):

@@ -1,9 +1,9 @@
 import unittest
-from case_b import run_case_b
-from simulation.grid import Grid
-from simulation.target import Target
-from simulation.sensor import TargetSensor
-from simulation.case_b_robot import CaseBRobot
+from scenarios.abc import run_case_b
+from simulation.world import Grid
+from simulation.world import Target
+from simulation.world import TargetSensor
+from simulation.search import CaseBRobot
 
 
 class TestCaseB(unittest.TestCase):

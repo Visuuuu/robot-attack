@@ -1,8 +1,8 @@
 
 import unittest
 
-from simulation.grid import Grid
-from simulation.target import Target
+from simulation.world import Grid
+from simulation.world import Target
 
 
 class TestGridAndTarget(unittest.TestCase):
