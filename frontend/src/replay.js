@@ -30,7 +30,14 @@ export function showTargetAt(result, count) {
   if (result.case === 'A') return true;
   const events = result.timeline || [];
   const limit = Math.max(0, Math.min(events.length, Math.trunc(Number(count) || 0)));
-  return events.slice(0, limit).some(event => event.type === 'message' && event.message_type === 'TARGET_FOUND');
+  const honest = new Set((result.initial_robots || []).filter(r => !r.malicious).map(r => r.id));
+  return events.slice(0, limit).some(event => {
+    if (event.type !== 'message') return false;
+    if (event.message_type === 'TARGET_FOUND') return true;
+    if (!['D_CLAIM','TARGET_CLAIM'].includes(event.message_type) || !honest.has(event.sender)) return false;
+    const pos = event.content?.cell || event.content?.position;
+    return Array.isArray(pos) && pos.length === 2 && pos.every((n,i) => n === result.target[i]);
+  });
 }
 
 export function formatEvent(event) {

@@ -13,7 +13,21 @@ class SimulationAPITests(unittest.TestCase):
     def test_health_and_case_catalog(self):
         self.assertEqual(self.client.get('/api/health').json(), {'status': 'ok'})
         ids = [case['id'] for case in self.client.get('/api/cases').json()['cases']]
-        self.assertEqual(ids, ['A', 'B', 'C', 'D'])
+        self.assertEqual(ids, ['A', 'B', 'C', 'D', 'D2'])
+
+    def test_integrated_case_d_endpoint(self):
+        data = self.client.get('/api/simulations/D2').json()
+        self.assertTrue(data['success'],data)
+        self.assertEqual(data['status'],'CONDITIONAL_PASS')
+        self.assertTrue(data['metrics']['certified'])
+        self.assertGreater(data['metrics']['post_commit_moves'],0)
+        self.assertEqual(data['metrics']['authorization_conflicts'],0)
+        data = self.client.get('/api/simulations/D2?robots=7&malicious=2&rows=9&cols=9').json()
+        self.assertEqual(len(data['initial_robots']),7)
+        self.assertEqual(sum(r['malicious'] for r in data['initial_robots']),2)
+        self.assertEqual(data['grid'],{'rows':9,'cols':9})
+        self.assertTrue(data['metrics']['protocol_safety'])
+        self.assertEqual(self.client.get('/api/simulations/D2?robots=5&malicious=3').status_code,422)
 
     def test_invalid_case_and_seed(self):
         self.assertEqual(self.client.get('/api/simulations/Z').status_code, 404)

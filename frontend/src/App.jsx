@@ -5,7 +5,8 @@ const CASES = [
   ['A', 'Known positions', 'Known target and starts'],
   ['B', 'Target discovery', 'Unknown target, known starts'],
   ['C', 'Random deployment', 'Unknown target, random starts'],
-  ['D', 'Byzantine scenario', 'Restricted malicious robot demo'],
+  ['D', 'Byzantine baseline', 'Restricted malicious robot demo'],
+  ['D2', 'Integrated Case D', 'Certified plans, quorum locks and faults'],
 ];
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 const SPEEDS = [0.5, 1, 2, 4];
@@ -53,6 +54,12 @@ function Board({ result, current, reveal }) {
 function App() {
   const [caseId, setCaseId] = useState('A');
   const [seed, setSeed] = useState(17);
+  const [configurable, setConfigurable] = useState(false);
+  const [population, setPopulation] = useState('4');
+  const [configuration, setConfiguration] = useState('5,1');
+  const [dimensions, setDimensions] = useState('7,7');
+  const [fault, setFault] = useState('baseline');
+  const [layout, setLayout] = useState('near');
   const [runId, setRunId] = useState(0);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -69,7 +76,10 @@ function App() {
     setResult(null);
     setCursor(0);
     setPlaying(false);
-    fetch(`${API_URL}/api/simulations/${caseId}?seed=${seed}`, { signal: controller.signal })
+    const [robots, malicious] = configuration.split(',');
+    const [rows, cols] = dimensions.split(',');
+    const extra = caseId === 'D2' ? `&robots=${robots}&malicious=${malicious}&rows=${rows}&cols=${cols}&layout=${layout}&fault=${fault}` : (['A','B','C'].includes(caseId) && configurable ? `&configurable=true&robots=${population}&rows=${rows}&cols=${cols}` : '');
+    fetch(`${API_URL}/api/simulations/${caseId}?seed=${seed}${extra}`, { signal: controller.signal })
       .then(async response => {
         if (!response.ok) throw new Error(`Backend returned HTTP ${response.status}`);
         return response.json();
@@ -78,7 +88,7 @@ function App() {
       .catch(err => { if (!controller.signal.aborted) setError(`${err.message}. Check that FastAPI is running at ${API_URL}.`); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [caseId, seed, runId]);
+  }, [caseId, seed, runId, configuration, dimensions, fault, layout, configurable, population]);
 
   const max = result?.timeline?.length || 0;
   useEffect(() => {
@@ -114,9 +124,19 @@ function App() {
         <div className="page-heading"><div><div className="eyebrow">DISTRIBUTED COORDINATION SIMULATOR</div><h1>Robot Attack <span>Control Center</span></h1><p>Replay robot movements, communication and coordination decisions from the Python simulation.</p></div><div className="run-label">CASE {caseId} <span>{caseLabel}</span></div></div>
         <div className="toolbar">
           <div className="toolbar-meta"><span className="label-caps">SCENARIO</span><strong>{caseLabel}</strong></div>
-          {(caseId === 'C' || caseId === 'D') && <label className="seed-group"><span className="label-caps">RANDOM SEED</span><input aria-label="Random seed" type="number" min="0" max="100000" value={seed} onChange={e => setSeed(Math.min(100000, Math.max(0, Number(e.target.value) || 0)))} /></label>}
+          {(caseId === 'C' || caseId === 'D' || caseId === 'D2') && <label className="seed-group"><span className="label-caps">RANDOM SEED</span><input aria-label="Random seed" type="number" min="0" max="100000" value={seed} onChange={e => setSeed(Math.min(100000, Math.max(0, Number(e.target.value) || 0)))} /></label>}
           <button className="run-button" type="button" onClick={() => setRunId(n => n + 1)} disabled={loading}><Icon kind="restart" size={16}/> Run simulation</button>
         </div>
+        {['A','B','C'].includes(caseId) && <div className="toolbar" style={{flexWrap:'wrap',gap:'12px'}}>
+          <label className="seed-group"><span className="label-caps">MODE</span><select className="type-select" value={configurable?'configurable':'baseline'} onChange={e=>setConfigurable(e.target.value==='configurable')}><option value="baseline">Original baseline</option><option value="configurable">Configurable shared protocol</option></select></label>
+          {configurable && <><label className="seed-group"><span className="label-caps">ROBOTS</span><select className="type-select" value={population} onChange={e=>setPopulation(e.target.value)}>{[4,5,6,7,8,9,10].map(n=><option key={n} value={n}>{n}</option>)}</select></label><label className="seed-group"><span className="label-caps">GRID</span><select className="type-select" value={dimensions} onChange={e=>setDimensions(e.target.value)}><option value="7,7">7 × 7</option><option value="9,9">9 × 9</option><option value="8,10">8 × 10</option><option value="11,7">11 × 7</option></select></label></>}
+        </div>}
+        {caseId === 'D2' && <div className="toolbar" style={{flexWrap:'wrap',gap:'12px'}}>
+          <label className="seed-group"><span className="label-caps">ROBOTS / FAULT BOUND</span><select className="type-select" value={configuration} onChange={e=>setConfiguration(e.target.value)}><option value="5,1">5 / 1</option><option value="7,2">7 / 2</option><option value="10,3">10 / 3</option></select></label>
+          <label className="seed-group"><span className="label-caps">GRID</span><select className="type-select" value={dimensions} onChange={e=>setDimensions(e.target.value)}><option value="7,7">7 × 7</option><option value="9,9">9 × 9</option><option value="8,10">8 × 10</option><option value="11,7">11 × 7</option></select></label>
+          <label className="seed-group"><span className="label-caps">STARTS</span><select className="type-select" value={layout} onChange={e=>setLayout(e.target.value)}><option value="near">Favorable</option><option value="random">Random</option></select></label>
+          <label className="seed-group"><span className="label-caps">FAULT</span><select className="type-select" value={fault} onChange={e=>setFault(e.target.value)}>{Object.entries({baseline:'False votes',silent:'Silent peers',duplicate:'Duplicate packets',delay:'Delayed packets',transient_loss:'First packet lost',within_budget_crash:'Crash within budget',crash:'Crash beyond budget',contention:'Stale request replay',loss:'Permanent grant loss',early:'Early intrusion',course:'Primary rotation + ACKs',course_loss:'Primary rotation + packet loss',course_restart:'Primary rotation + checkpoint restart'}).map(([v,t])=><option value={v} key={v}>{t}</option>)}</select></label>
+        </div>}
         {loading && <div className="notice">Running the Python simulation and preparing its event trace…</div>}
         {error && <div className="notice error" role="alert">{error}</div>}
         {result && <>
@@ -129,7 +149,7 @@ function App() {
           <div className="main-grid">
             <section className="panel board-panel"><div className="panel-heading"><div><div className="eyebrow">LIVE GRID</div><h2>Environment <span>{result.grid.rows} × {result.grid.cols}</span></h2></div><div className="legend"><span><i className="legend-bot"/> Robot</span><span><i className="legend-target"/> Target</span><span><i className="legend-guard"/> Guard cell</span></div></div>
               <Board result={result} current={current} reveal={reveal}/>
-              <div className="board-footer"><span>{reveal ? 'Target location visible in replay' : 'Target hidden until a TARGET_FOUND message is delivered'}</span><span>{current.robots.length} ROBOTS</span></div>
+              <div className="board-footer"><span>{reveal ? 'Target location visible in replay' : 'Target hidden until a genuine discovery message is delivered'}</span><span>{current.robots.length} ROBOTS</span></div>
             </section>
             <section className="panel peers-panel"><div className="panel-heading"><div><div className="eyebrow">NETWORK NODES</div><h2>Robot Status</h2></div><span className="pill">{current.robots.length} connected</span></div>
               <div className="robot-list">{current.robots.map(robot => <div className="robot-row" key={robot.id}><span className={`robot-avatar ${robot.malicious ? 'bad' : ''}`}>{robot.id}</span><div className="robot-name"><strong>{robot.id} {robot.malicious && <em>MALICIOUS</em>}</strong><small>Position ({robot.position.join(', ')})</small></div><span className="robot-state">{complete ? (result.final_robots.find(r => r.id === robot.id)?.status || '—') : 'ACTIVE'}</span></div>)}</div>
@@ -146,6 +166,7 @@ function App() {
             </section>
             <section className="panel summary-panel"><div className="panel-heading"><div><div className="eyebrow">EXPERIMENT DETAILS</div><h2>Run Summary</h2></div></div>
               <div className="summary-rows"><div><span>Case</span><strong>{result.case}</strong></div><div><span>Simulation status</span><strong>{result.status}</strong></div><div><span>Target surrounded</span><strong>{result.surrounded ? 'Yes' : 'No'}</strong></div><div><span>Events processed</span><strong>{result.events_processed?.toLocaleString()}</strong></div><div><span>Final movement count</span><strong>{result.metrics?.moves ?? result.metrics?.defender_moves ?? '—'}</strong></div><div><span>Reported message count</span><strong>{result.metrics?.messages ?? '—'}</strong></div></div>
+              {result.case === 'D2' && <div className="summary-rows"><div><span>Certified plan</span><strong>{result.metrics.certified ? 'Yes' : 'No'}</strong></div><div><span>Quorum</span><strong>{result.metrics.quorum}</strong></div><div><span>Moves after commitment</span><strong>{result.metrics.post_commit_moves}</strong></div><div><span>Conflicting authorizations</span><strong>{result.metrics.authorization_conflicts}</strong></div><div><span>Physical denials</span><strong>{result.metrics.move_denials}</strong></div><div><span>Early intrusion observed</span><strong>{result.metrics.attacker_reached_neighbor ? 'Yes' : 'No'}</strong></div><div><span>Post-defense attempts blocked</span><strong>{result.metrics.post_defense_attempts_blocked}</strong></div></div>}
               <div className="summary-note">{result.note}</div>
               {result.events_truncated && <div className="notice error">The event trace was truncated; replay does not contain every processed event.</div>}
               {result.error && <div className="notice error">{result.error}</div>}

@@ -45,3 +45,13 @@ test('formatting shows actual message metadata and clock precision', () => {
   assert.match(formatEvent(sample.timeline[0]), /CELL_REQUEST/);
   assert.equal(formatClock(1.234), '1.23');
 });
+
+test('integrated Case D does not reveal the target on a Byzantine claim', () => {
+  const result = { case: 'D2', target: [4,4], initial_robots: [
+    {id:'R1', malicious:false}, {id:'R5', malicious:true}], timeline: [
+    {type:'message', sender:'R5', message_type:'D_CLAIM', content:{cell:[4,4]}},
+    {type:'message', sender:'R1', message_type:'D_CLAIM', content:{cell:[4,4]}},
+  ]};
+  assert.equal(showTargetAt(result,1),false);
+  assert.equal(showTargetAt(result,2),true);
+});

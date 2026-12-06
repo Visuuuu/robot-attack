@@ -10,6 +10,9 @@ import threading
 from unittest.mock import patch
 
 from run_cases import execute
+from case_d_integrated import run_integrated_case_d
+from case_abc_configurable import run_configurable_case
+from simulation.case_d_robot import ByzantineRobot
 from simulation.engine import SimulationEngine
 
 _RUN_LOCK = threading.Lock()
@@ -32,22 +35,23 @@ def _snapshot(robot):
         'id': robot.robot_id,
         'position': list(robot.get_position()),
         'status': robot.status,
-        'malicious': robot.robot_id == 'R5',  # Only current restricted D demo
+        'malicious': isinstance(robot, ByzantineRobot),
     }
 
 
-def simulate(case, seed=17):
+def simulate(case, seed=17, **advanced):
     """Return one complete, deterministic playback, including failures.
 
     A trace item represents a processed engine event, not a fabricated animation.
     `move_completed` events describe committed positions (not speculative moves).
     """
     case = case.upper()
-    if case not in ('A', 'B', 'C', 'D'):
-        raise ValueError('Case must be A, B, C, or D')
+    if case not in ('A', 'B', 'C', 'D', 'D2'):
+        raise ValueError('Case must be A, B, C, D, or D2')
     if not isinstance(seed, int) or not 0 <= seed <= 100000:
         raise ValueError('seed must be an integer from 0 to 100000')
 
+    configurable = advanced.pop("configurable", False)
     initial = []
     timeline = []
     event_count = 0
@@ -93,7 +97,12 @@ def simulate(case, seed=17):
                 patch.object(SimulationEngine, 'process_next_event', process_hook), \
                 contextlib.redirect_stdout(io.StringIO()):
             try:
-                data = execute(case, seed)
+                if case == 'D2':
+                    data = run_integrated_case_d(seed=seed, **advanced)
+                elif configurable and case in 'ABC':
+                    data = run_configurable_case(case,seed=seed,**advanced)
+                else:
+                    data = execute(case,seed)
                 run_error = None
             except Exception as exc:
                 data = None
@@ -106,13 +115,24 @@ def simulate(case, seed=17):
     required = set(target.get_surrounding_positions(grid))
     final_robots = list(active_engine.messaging.robots.values())
     final = [_snapshot(robot) for robot in final_robots]
-    benign = [robot for robot in final_robots if robot.robot_id != 'R5']
+    benign = [robot for robot in final_robots if not isinstance(robot, ByzantineRobot) and robot.status != 'CRASHED']
     positions = {robot.get_position() for robot in benign}
     surrounded = required.issubset(positions)
 
     # Case D's demonstration contains a post-perimeter attack. Report this
     # explicitly; don't confuse it with general Byzantine safety.
-    if case == 'D' and data is not None:
+    if configurable and case in 'ABC' and data is not None:
+        metrics = dict(data[-1])
+        success = metrics['success']
+        status = metrics['status']
+        note = 'Configurable shared coordination protocol; baseline remains available.'
+    elif case == 'D2' and data is not None:
+        _, _, _, outcome = data
+        metrics = dict(outcome)
+        success = outcome['success']
+        status = outcome['status']
+        note = outcome['note']
+    elif case == 'D' and data is not None:
         _, _, _, outcome = data
         metrics = dict(outcome)
         success = bool(outcome['surrounded'] and outcome['agreed']
@@ -140,7 +160,7 @@ def simulate(case, seed=17):
 
     return {
         'case': case,
-        'seed': seed if case in ('C', 'D') else None,
+        'seed': seed if case in ('C', 'D', 'D2') else None,
         'grid': {'rows': grid.length, 'cols': grid.breadth},
         'target': list(target.get_position()),
         'surrounding_cells': [list(cell) for cell in sorted(required)],
